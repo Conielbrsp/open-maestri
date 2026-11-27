@@ -160,7 +160,7 @@ export const App: React.FC = () => {
             content: {
               kind: 'textBlock',
               name: 'Texto',
-              text: 'Daniel',
+              text: '',
               fontSize: 32,
               color: '#f4f4f5'
             }

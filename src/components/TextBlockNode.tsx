@@ -1,5 +1,5 @@
-import React, { useRef, useState } from 'react';
-import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import React, { useEffect, useRef, useState } from 'react';
+import { useAtom, useSetAtom } from 'jotai';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import {
   appStateAtom,
@@ -22,10 +22,25 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
   const setAppState = useSetAtom(appStateAtom);
   const [selectedIds, setSelectedIds] = useAtom(selectedNodeIdsAtom);
   const setNodeCtx = useSetAtom(nodeContextMenuAtom);
-  const [isEditing, setIsEditing] = useState(false);
+  const [isEditing, setIsEditing] = useState(() => content.text.trim() === '');
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
   const resizeRef = useRef<{ startX: number; startY: number; origW: number; origH: number } | null>(null);
+
+  useEffect(() => {
+    if (isEditing && textareaRef.current) {
+      textareaRef.current.focus();
+      const len = textareaRef.current.value.length;
+      textareaRef.current.setSelectionRange(len, len);
+    }
+  }, [isEditing]);
 
   const patch = (p: Partial<TextBlockContent>) => {
     setAppState((prev) =>
@@ -47,13 +62,24 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
     if (isEditing || node.isLocked) return;
 
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    dragRef.current = { startX: e.clientX, startY: e.clientY, origX: node.frame.x, origY: node.frame.y };
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: node.frame.x,
+      origY: node.frame.y,
+      moved: false
+    };
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
     if (!dragRef.current) return;
-    const dx = (e.clientX - dragRef.current.startX) / zoom;
-    const dy = (e.clientY - dragRef.current.startY) / zoom;
+    const rawDx = e.clientX - dragRef.current.startX;
+    const rawDy = e.clientY - dragRef.current.startY;
+    if (!dragRef.current.moved && Math.hypot(rawDx, rawDy) < 4) return;
+    dragRef.current.moved = true;
+
+    const dx = rawDx / zoom;
+    const dy = rawDy / zoom;
     const nx = Math.round((dragRef.current.origX + dx) / 4) * 4;
     const ny = Math.round((dragRef.current.origY + dy) / 4) * 4;
     setAppState((prev) =>
@@ -66,8 +92,12 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
 
   const onPointerUp = (e: React.PointerEvent) => {
     if (!dragRef.current) return;
+    const wasClick = !dragRef.current.moved;
     dragRef.current = null;
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    if (wasClick && !node.isLocked) {
+      setIsEditing(true);
+    }
   };
 
   const onResizeDown = (e: React.PointerEvent) => {
@@ -119,10 +149,6 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        if (!node.isLocked) setIsEditing(true);
-      }}
       onContextMenu={onContextMenu}
       className="group absolute flex items-center"
       style={{
@@ -137,7 +163,7 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
       }}
     >
       {/* Floating Contextual Toolbar */}
-      {isSelected && selectedIds.size === 1 && (
+      {(isSelected || isEditing) && selectedIds.size <= 1 && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
           className="glass-pill animate-toolbar-pop absolute -top-11 left-1/2 z-40 flex items-center gap-1 rounded-full px-2 py-1 text-[var(--foreground)]"
@@ -185,24 +211,31 @@ export const TextBlockNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
 
       {isEditing ? (
         <textarea
+          ref={textareaRef}
           autoFocus
           value={content.text}
+          placeholder="Digite qualquer coisa..."
           onPointerDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation();
+              setIsEditing(false);
+            }
+          }}
           onChange={(e) => patch({ text: e.target.value, name: e.target.value.slice(0, 24) || 'Texto' })}
           onBlur={() => setIsEditing(false)}
-          className="h-full w-full resize-none bg-transparent px-4 py-2 font-mono font-normal tracking-wide outline-none select-text"
+          className="h-full w-full resize-none bg-transparent px-4 py-2 font-mono font-normal tracking-wide outline-none select-text placeholder:text-zinc-500"
           style={{ fontSize: content.fontSize, color: content.color, lineHeight: 1.25 }}
         />
       ) : (
         <div
           className="h-full w-full overflow-hidden px-4 py-2 font-mono font-normal tracking-wide whitespace-pre-wrap"
-          style={{ fontSize: content.fontSize, color: content.color, lineHeight: 1.25 }}
+          style={{ fontSize: content.fontSize, color: content.text ? content.color : '#71717a', lineHeight: 1.25 }}
         >
-          {content.text || 'Clique duplo para editar'}
+          {content.text || 'Clique para digitar...'}
         </div>
       )}
 
-      {/* Resize corner */}
       {!node.isLocked && (
         <div
           onPointerDown={onResizeDown}

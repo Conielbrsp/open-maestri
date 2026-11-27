@@ -269,7 +269,7 @@ export const CanvasViewport: React.FC = () => {
                 content: {
                   kind: 'textBlock',
                   name: 'Texto',
-                  text: 'Novo Texto',
+                  text: '',
                   fontSize: 32,
                   color: '#f4f4f5'
                 }
