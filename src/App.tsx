@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
   Cable,
-  ChevronDown,
   Eraser,
   GitBranch,
   Globe,
@@ -11,14 +10,17 @@ import {
   LayoutGrid,
   Link2,
   Map as MapIcon,
+  Minus,
   Moon,
   MousePointer2,
   PanelLeft,
   PenTool,
+  Plus,
   Search,
   StickyNote,
   Sun,
-  Terminal
+  Terminal,
+  Type
 } from 'lucide-react';
 import {
   activeFloorAtom,
@@ -27,9 +29,12 @@ import {
   commandPaletteOpenAtom,
   createInitialState,
   defaultsAtom,
+  floorOverviewOpenAtom,
   messageFlightsAtom,
+  newTerminalModalAtom,
   sidebarOpenAtom,
   tidyFloorNodes,
+  toastMessageAtom,
   toolModeAtom,
   uid,
   updateActiveFloor
@@ -37,10 +42,11 @@ import {
 import { AgentPromptComposer } from './components/AgentPromptComposer';
 import { CanvasViewport } from './components/CanvasViewport';
 import { CommandPalette, PALETTE_ICONS, type PaletteCommand } from './components/CommandPalette';
+import { FloorOverviewStage } from './components/FloorOverviewStage';
 import { Minimap } from './components/Minimap';
+import { NewTerminalModal } from './components/NewTerminalModal';
+import { NodeContextMenu } from './components/NodeContextMenu';
 import { Sidebar } from './components/Sidebar';
-
-const AGENT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
 export const App: React.FC = () => {
   const [appState, setAppState] = useAtom(appStateAtom);
@@ -49,9 +55,11 @@ export const App: React.FC = () => {
   const [toolMode, setToolMode] = useAtom(toolModeAtom);
   const [sidebarOpen, setSidebarOpen] = useAtom(sidebarOpenAtom);
   const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
-  const [defaults, setDefaults] = useAtom(defaultsAtom);
+  const setDefaults = useSetAtom(defaultsAtom);
   const setFlights = useSetAtom(messageFlightsAtom);
-  const [presetMenuOpen, setPresetMenuOpen] = useState(false);
+  const [floorOverviewOpen, setFloorOverviewOpen] = useAtom(floorOverviewOpenAtom);
+  const setTerminalModal = useSetAtom(newTerminalModalAtom);
+  const toast = useAtomValue(toastMessageAtom);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -134,12 +142,12 @@ export const App: React.FC = () => {
     return { x: Math.round(cam.x + 150 + offset), y: Math.round(cam.y + 110 + offset) };
   };
 
-  const addTerminal = (preset: 'shell' | 'claude' | 'codex' | 'gemini' = 'shell') => {
-    setPresetMenuOpen(false);
+  const openNewTerminal = () => {
+    setTerminalModal({ open: true, editNodeId: null, spawnAt: spawnPosition() });
+  };
+
+  const addTextBlock = () => {
     const pos = spawnPosition();
-    const count = (floor?.nodes.filter((n) => n.content.kind === 'terminal').length ?? 0) + 1;
-    const cmdMap = { shell: '', claude: 'claude', codex: 'codex', gemini: 'gemini' };
-    const nameMap = { shell: `Shell ${count}`, claude: `Claude ${count}`, codex: `Codex ${count}`, gemini: `Gemini ${count}` };
     setAppState((prev) =>
       updateActiveFloor(prev, (fl) => ({
         ...fl,
@@ -148,17 +156,13 @@ export const App: React.FC = () => {
           {
             id: uid('node'),
             zIndex: fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0) + 1,
-            frame: { x: pos.x, y: pos.y, width: 520, height: 340 },
+            frame: { x: pos.x, y: pos.y, width: 240, height: 68 },
             content: {
-              kind: 'terminal',
-              name: nameMap[preset],
-              preset,
-              command: cmdMap[preset],
-              cwd: fl.cwd || workspace?.rootDir || defaults.homeDir,
-              role: '',
-              color: AGENT_COLORS[count % AGENT_COLORS.length],
-              viewMode: 'terminal',
-              chatHistory: []
+              kind: 'textBlock',
+              name: 'Texto',
+              text: 'Daniel',
+              fontSize: 32,
+              color: '#f4f4f5'
             }
           }
         ]
@@ -179,8 +183,8 @@ export const App: React.FC = () => {
             frame: { x: pos.x, y: pos.y, width: 300, height: 220 },
             content: {
               kind: 'stickyNote',
-              name: `Note ${fl.nodes.length + 1}`,
-              markdown: '# Note\n\n',
+              name: `Nota ${fl.nodes.length + 1}`,
+              markdown: '# Nova Nota\n\n',
               color: 'amber',
               locked: false,
               preview: false
@@ -234,6 +238,16 @@ export const App: React.FC = () => {
     }));
   };
 
+  const stepZoom = (delta: number) => {
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => {
+        let next = Math.min(2.5, Math.max(0.25, Number((fl.camera.zoom + delta).toFixed(2))));
+        if (Math.abs(next - 1) < 0.04) next = 1;
+        return { ...fl, camera: { ...fl.camera, zoom: next } };
+      })
+    );
+  };
+
   const resetZoom = () => {
     setAppState((prev) =>
       updateActiveFloor(prev, (fl) => ({ ...fl, camera: { x: -60, y: -40, zoom: 1 } }))
@@ -241,35 +255,30 @@ export const App: React.FC = () => {
   };
 
   const paletteCommands: PaletteCommand[] = [
-    { id: 'add-shell', label: 'New Shell Terminal', shortcut: 'T', icon: PALETTE_ICONS.terminal, run: () => addTerminal('shell') },
-    { id: 'add-claude', label: 'Recruit Claude Code Terminal', icon: PALETTE_ICONS.terminal, run: () => addTerminal('claude') },
-    { id: 'add-codex', label: 'Recruit Codex Terminal', icon: PALETTE_ICONS.terminal, run: () => addTerminal('codex') },
-    { id: 'add-gemini', label: 'Recruit Gemini CLI Terminal', icon: PALETTE_ICONS.terminal, run: () => addTerminal('gemini') },
-    { id: 'add-note', label: 'New Sticky Note', shortcut: 'N', icon: PALETTE_ICONS.note, run: addNote },
-    { id: 'add-portal', label: 'New Web Portal', shortcut: 'P', icon: PALETTE_ICONS.portal, run: addPortal },
-    { id: 'tidy', label: 'Auto-Tidy Canvas Layout', icon: PALETTE_ICONS.tidy, run: tidyCanvas },
-    { id: 'rope-mode', label: `Switch Connections to ${appState.connectionStyle === 'rope' ? 'Circuit' : 'Verlet Rope'}`, icon: PALETTE_ICONS.draw, run: toggleConnectionStyle },
-    { id: 'theme', label: `Switch to ${appState.theme === 'dark' ? 'Light' : 'Dark'} Theme`, icon: appState.theme === 'dark' ? PALETTE_ICONS.sun : PALETTE_ICONS.moon, run: toggleTheme },
-    { id: 'reset-cam', label: 'Reset Camera to 100%', icon: PALETTE_ICONS.tidy, run: resetZoom }
+    { id: 'add-term', label: 'Novo Terminal...', shortcut: 'T', icon: PALETTE_ICONS.terminal, run: openNewTerminal },
+    { id: 'add-text', label: 'Novo Bloco de Texto', icon: <Type className="h-3.5 w-3.5 text-zinc-200" />, run: addTextBlock },
+    { id: 'add-note', label: 'Nova Nota Adesiva', shortcut: 'N', icon: PALETTE_ICONS.note, run: addNote },
+    { id: 'add-portal', label: 'Novo Portal Web', shortcut: 'P', icon: PALETTE_ICONS.portal, run: addPortal },
+    { id: 'floors-3d', label: 'Visão 3D de Andares', icon: <Layers className="h-3.5 w-3.5 text-[#0a84ff]" />, run: () => setFloorOverviewOpen((v) => !v) },
+    { id: 'tidy', label: 'Organizar Canvas (Auto-Tidy)', icon: PALETTE_ICONS.tidy, run: tidyCanvas },
+    { id: 'rope-mode', label: `Alternar Conexões para ${appState.connectionStyle === 'rope' ? 'Circuit' : 'Verlet Rope'}`, icon: PALETTE_ICONS.draw, run: toggleConnectionStyle },
+    { id: 'theme', label: `Alternar para tema ${appState.theme === 'dark' ? 'Claro' : 'Escuro'}`, icon: appState.theme === 'dark' ? PALETTE_ICONS.sun : PALETTE_ICONS.moon, run: toggleTheme },
+    { id: 'reset-cam', label: 'Resetar Câmera para 100%', icon: PALETTE_ICONS.tidy, run: resetZoom }
   ];
 
   return (
     <div className="relative flex h-full w-full overflow-hidden">
-      {/* Translucent Docked Sidebar */}
       <Sidebar />
 
-      {/* Full-Bleed Canvas Stage with Floating Frosted-Glass Chrome */}
       <main className="relative flex-1 overflow-hidden">
-        {/* Invisible top drag strip for frameless window dragging */}
         <div className="app-drag pointer-events-auto absolute top-0 right-36 left-0 z-20 h-9" />
 
-        {/* Top-Left Floating Sidebar Toggle (when collapsed) */}
         {!sidebarOpen && (
           <div className="app-no-drag glass-pill absolute top-3 left-3 z-40 flex items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              title="Open Sidebar"
+              title="Abrir Sidebar"
               className="rounded-full p-1 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
             >
               <PanelLeft className="h-3.5 w-3.5" />
@@ -283,7 +292,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setToolMode('select')}
-            title="Select & Marquee (Esc)"
+            title="Selecionar & Marquee (Esc)"
             className={`rounded-full p-1.5 transition ${toolMode === 'select' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
           >
             <MousePointer2 className="h-3.5 w-3.5" />
@@ -291,7 +300,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setToolMode(toolMode === 'connect' ? 'select' : 'connect')}
-            title="Wire Rope Mode"
+            title="Modo Conectar Corda"
             className={`rounded-full p-1.5 transition ${toolMode === 'connect' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
           >
             <Link2 className="h-3.5 w-3.5" />
@@ -299,7 +308,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setToolMode(toolMode === 'draw' ? 'select' : 'draw')}
-            title="Freehand Draw"
+            title="Desenho Livre"
             className={`rounded-full p-1.5 transition ${toolMode === 'draw' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
           >
             <PenTool className="h-3.5 w-3.5" />
@@ -308,7 +317,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               onClick={clearDrawings}
-              title="Clear Drawings"
+              title="Limpar Desenhos"
               className="rounded-full p-1.5 text-[var(--muted)] hover:bg-rose-500/20 hover:text-rose-400"
             >
               <Eraser className="h-3.5 w-3.5" />
@@ -317,47 +326,26 @@ export const App: React.FC = () => {
 
           <div className="mx-1 h-4 w-px bg-white/12" />
 
-          {/* Quick-Start Terminal Dropdown */}
-          <div className="relative">
-            <div className="flex items-center">
-              <button
-                type="button"
-                onClick={() => addTerminal('shell')}
-                className="flex items-center gap-1 rounded-l-full py-1 pr-1 pl-2.5 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
-              >
-                <Terminal className="h-3.5 w-3.5 text-blue-400" /> Term
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetMenuOpen((v) => !v)}
-                title="Agent Presets"
-                className="rounded-r-full py-1 pr-2 pl-0.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-              >
-                <ChevronDown className="h-3 w-3" />
-              </button>
-            </div>
-            {presetMenuOpen && (
-              <div className="glass-pill absolute top-9 left-0 z-50 w-40 rounded-xl p-1 text-xs">
-                {(['shell', 'claude', 'codex', 'gemini'] as const).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => addTerminal(p)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left capitalize text-[var(--foreground)] hover:bg-white/10"
-                  >
-                    <Terminal className="h-3 w-3 text-blue-400" /> {p === 'shell' ? 'Plain Shell' : p}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
+          <button
+            type="button"
+            onClick={openNewTerminal}
+            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
+          >
+            <Terminal className="h-3.5 w-3.5 text-blue-400" /> Terminal
+          </button>
+          <button
+            type="button"
+            onClick={addTextBlock}
+            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
+          >
+            <Type className="h-3.5 w-3.5 text-zinc-200" /> Texto
+          </button>
           <button
             type="button"
             onClick={addNote}
             className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
           >
-            <StickyNote className="h-3.5 w-3.5 text-amber-400" /> Note
+            <StickyNote className="h-3.5 w-3.5 text-amber-400" /> Nota
           </button>
           <button
             type="button"
@@ -371,71 +359,24 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            onClick={toggleConnectionStyle}
-            title="Toggle Verlet Rope / Circuit"
-            className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-          >
-            <Cable className="h-3.5 w-3.5" />
-            {appState.connectionStyle === 'rope' ? 'Rope' : 'Circuit'}
-          </button>
-          <button
-            type="button"
             onClick={tidyCanvas}
-            title="Auto-Tidy Nodes"
+            title="Organizar Canvas"
             className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
           >
             <LayoutGrid className="h-3.5 w-3.5" />
           </button>
-        </div>
-
-        {/* Full-bleed Spatial Canvas */}
-        <CanvasViewport />
-
-        {/* Bottom-Left Floating Floor Indicator Pill */}
-        {floor && (
-          <div className="glass-pill pointer-events-auto absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs">
-            <Layers className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span className="font-semibold text-[var(--foreground)]">{floor.name}</span>
-            <span className="flex items-center gap-1 text-[11px] text-[var(--muted)]">
-              <GitBranch className="h-3 w-3" /> {floor.branch}
-            </span>
-          </div>
-        )}
-
-        {/* Bottom-Center Floating Composer */}
-        <AgentPromptComposer />
-
-        {/* Bottom-Right Minimap + Floating Utility Pill */}
-        <Minimap />
-        <div className="glass-pill pointer-events-auto absolute right-4 bottom-4 z-30 flex items-center gap-0.5 rounded-full px-1.5 py-1">
-          <button
-            type="button"
-            onClick={resetZoom}
-            title="Reset Zoom to 100%"
-            className="rounded-full px-2 py-0.5 font-mono text-[11px] text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-          >
-            {Math.round((floor?.camera.zoom ?? 1) * 100)}%
-          </button>
           <button
             type="button"
             onClick={() => setAppState((p) => ({ ...p, showGrid: !p.showGrid }))}
-            title="Toggle Grid"
+            title="Alternar Grade"
             className={`rounded-full p-1.5 ${appState.showGrid ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'} hover:bg-white/10`}
           >
             <Grid3X3 className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
-            onClick={() => setAppState((p) => ({ ...p, showMinimap: !p.showMinimap }))}
-            title="Toggle Minimap"
-            className={`rounded-full p-1.5 ${appState.showMinimap ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'} hover:bg-white/10`}
-          >
-            <MapIcon className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
             onClick={toggleTheme}
-            title="Toggle Theme"
+            title="Alternar Tema"
             className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
           >
             {appState.theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
@@ -443,14 +384,105 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
-            title="Command Palette (Ctrl+K)"
+            title="Paleta de Comandos (Ctrl+K)"
             className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
           >
             <Search className="h-3.5 w-3.5" />
           </button>
         </div>
+
+        {/* Full-Bleed Canvas */}
+        <CanvasViewport />
+
+        {/* Bottom-Left Floating Floor Pill (clicking opens 3D Floor Overview) */}
+        {floor && (
+          <button
+            type="button"
+            onClick={() => setFloorOverviewOpen((v) => !v)}
+            title="Abrir Visão 3D de Andares"
+            className="glass-pill pointer-events-auto absolute bottom-4 left-4 z-30 flex items-center gap-2 rounded-full px-3 py-1.5 text-xs hover:bg-white/10"
+          >
+            <Layers className="h-3.5 w-3.5 text-[#0a84ff]" />
+            <span className="font-semibold text-[var(--foreground)]">{floor.name}</span>
+            <span className="flex items-center gap-1 text-[11px] text-[var(--muted)]">
+              <GitBranch className="h-3 w-3" /> {floor.branch}
+            </span>
+          </button>
+        )}
+
+        {/* Bottom-Center Composer */}
+        <AgentPromptComposer />
+
+        {/* Bottom-Right Minimap & Maestri-style Round Controls + Zoom Pill (- 100% +) */}
+        <Minimap />
+        <div className="pointer-events-auto absolute right-4 bottom-4 z-50 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setFloorOverviewOpen((v) => !v)}
+            title="Visão 3D de Andares"
+            className={`glass-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
+              floorOverviewOpen ? 'text-[#0a84ff] ring-1 ring-[#0a84ff]' : 'text-[var(--muted)] hover:text-[var(--foreground)]'
+            }`}
+          >
+            <Layers className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={toggleConnectionStyle}
+            title={`Estilo das cordas: ${appState.connectionStyle === 'rope' ? 'Verlet Rope' : 'Circuit'}`}
+            className="glass-pill flex h-8 w-8 items-center justify-center rounded-full text-[var(--muted)] hover:text-[var(--foreground)]"
+          >
+            <Cable className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setAppState((p) => ({ ...p, showMinimap: !p.showMinimap }))}
+            title="Minimapa"
+            className={`glass-pill flex h-8 w-8 items-center justify-center rounded-full ${
+              appState.showMinimap ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'
+            }`}
+          >
+            <MapIcon className="h-4 w-4" />
+          </button>
+          <div className="glass-pill flex h-8 items-center gap-0.5 rounded-full px-1.5">
+            <button
+              type="button"
+              onClick={() => stepZoom(-0.12)}
+              title="Diminuir zoom"
+              className="rounded-full p-1 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={resetZoom}
+              title="Resetar zoom para 100%"
+              className="min-w-[40px] rounded-full px-1 text-center font-mono text-[11px] font-medium text-[var(--foreground)] hover:bg-white/10"
+            >
+              {Math.round((floor?.camera.zoom ?? 1) * 100)}%
+            </button>
+            <button
+              type="button"
+              onClick={() => stepZoom(0.12)}
+              title="Aumentar zoom"
+              className="rounded-full p-1 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+
+        {/* Subtle Toast Feedback */}
+        {toast && (
+          <div className="glass-pill pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium text-white">
+            {toast}
+          </div>
+        )}
       </main>
 
+      <FloorOverviewStage />
+      <NewTerminalModal />
+      <NodeContextMenu />
       <CommandPalette commands={paletteCommands} />
     </div>
   );

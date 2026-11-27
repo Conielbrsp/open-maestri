@@ -1,10 +1,11 @@
 import React, { useRef } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { Link2, Trash2 } from 'lucide-react';
+import { Link2, Lock, Moon, MoreHorizontal, Trash2 } from 'lucide-react';
 import {
   activeFloorAtom,
   appStateAtom,
   connectingFromNodeIdAtom,
+  nodeContextMenuAtom,
   selectedNodeIdsAtom,
   toolModeAtom,
   uid,
@@ -41,6 +42,7 @@ export const NodeShell: React.FC<Props> = ({
   const toolMode = useAtomValue(toolModeAtom);
   const [connectingFrom, setConnectingFrom] = useAtom(connectingFromNodeIdAtom);
   const setToolMode = useSetAtom(toolModeAtom);
+  const setNodeCtx = useSetAtom(nodeContextMenuAtom);
 
   const dragRef = useRef<{
     startX: number;
@@ -64,6 +66,7 @@ export const NodeShell: React.FC<Props> = ({
 
   const handleSelectOrConnect = (e: React.PointerEvent) => {
     e.stopPropagation();
+    if (e.button === 2) return;
     if (toolMode === 'connect') {
       if (!connectingFrom) {
         setConnectingFrom(node.id);
@@ -101,7 +104,7 @@ export const NodeShell: React.FC<Props> = ({
   };
 
   const onHeaderPointerDown = (e: React.PointerEvent) => {
-    if (e.button !== 0 || toolMode !== 'select') return;
+    if (e.button !== 0 || toolMode !== 'select' || node.isLocked) return;
     e.stopPropagation();
 
     let dragIds = selectedIds;
@@ -115,7 +118,7 @@ export const NodeShell: React.FC<Props> = ({
 
     const origins = new Map<string, { x: number; y: number }>();
     for (const n of floor?.nodes ?? []) {
-      if (dragIds.has(n.id)) origins.set(n.id, { x: n.frame.x, y: n.frame.y });
+      if (dragIds.has(n.id) && !n.isLocked) origins.set(n.id, { x: n.frame.x, y: n.frame.y });
     }
     if (!origins.has(node.id)) origins.set(node.id, { x: node.frame.x, y: node.frame.y });
 
@@ -155,6 +158,7 @@ export const NodeShell: React.FC<Props> = ({
   };
 
   const onResizePointerDown = (e: React.PointerEvent) => {
+    if (node.isLocked) return;
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     resizeRef.current = {
@@ -185,6 +189,13 @@ export const NodeShell: React.FC<Props> = ({
     (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
   };
 
+  const onContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setSelectedIds(new Set([node.id]));
+    setNodeCtx({ nodeId: node.id, x: e.clientX, y: e.clientY });
+  };
+
   const deleteNode = (e: React.MouseEvent) => {
     e.stopPropagation();
     if (node.content.kind === 'terminal') {
@@ -210,12 +221,22 @@ export const NodeShell: React.FC<Props> = ({
     setConnectingFrom(node.id);
   };
 
+  const reloadUnloaded = () => {
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => ({
+        ...fl,
+        nodes: fl.nodes.map((n) => (n.id === node.id ? { ...n, isUnloaded: false } : n))
+      }))
+    );
+  };
+
   const showContextual = isSelected && selectedIds.size === 1;
 
   return (
     <div
       data-node-id={node.id}
       onPointerDown={handleSelectOrConnect}
+      onContextMenu={onContextMenu}
       className="absolute"
       style={{
         left: node.frame.x,
@@ -225,7 +246,7 @@ export const NodeShell: React.FC<Props> = ({
         zIndex: node.zIndex
       }}
     >
-      {/* Floating Contextual Toolbar above selected node (Maestri signature UX) */}
+      {/* Floating Contextual Toolbar */}
       {showContextual && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
@@ -236,15 +257,27 @@ export const NodeShell: React.FC<Props> = ({
           <button
             type="button"
             onClick={startConnect}
-            title="Wire rope to another node"
+            title="Conectar corda"
             className="flex items-center gap-1 rounded-full px-2 py-1 text-[11px] text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
           >
-            <Link2 className="h-3 w-3" /> Wire
+            <Link2 className="h-3 w-3" /> Conectar
+          </button>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              const rect = e.currentTarget.getBoundingClientRect();
+              setNodeCtx({ nodeId: node.id, x: rect.left, y: rect.bottom + 6 });
+            }}
+            title="Mais opções"
+            className="rounded-full p-1 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
             onClick={deleteNode}
-            title="Delete node"
+            title="Apagar"
             className="rounded-full p-1 text-[var(--muted)] hover:bg-rose-500/20 hover:text-rose-400"
           >
             <Trash2 className="h-3 w-3" />
@@ -255,40 +288,69 @@ export const NodeShell: React.FC<Props> = ({
       {/* Node Card Surface */}
       <div
         className={`node-card relative flex h-full w-full flex-col overflow-hidden transition-shadow ${
-          isSelected ? 'node-card-selected' : ''
-        } ${connectingFrom === node.id ? 'ring-2 ring-emerald-400' : ''}`}
-        style={surfaceStyle}
+          connectingFrom === node.id ? 'ring-2 ring-emerald-400' : ''
+        }`}
+        style={{
+          ...surfaceStyle,
+          outline: isSelected ? '2px dashed #0a84ff' : undefined,
+          outlineOffset: isSelected ? '2px' : undefined
+        }}
       >
-        {/* Sleek Minimal Header */}
-        <div
-          onPointerDown={onHeaderPointerDown}
-          onPointerMove={onHeaderPointerMove}
-          onPointerUp={onHeaderPointerUp}
-          className="flex h-8 shrink-0 cursor-grab items-center justify-between gap-2 px-3 active:cursor-grabbing"
-          style={{
-            borderBottom: '0.5px solid var(--border)',
-            ...headerStyle
-          }}
-        >
-          <div className="flex min-w-0 items-center gap-2">{headerLeft}</div>
-          <div className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
-            {headerRight}
+        {/* Header (can be hidden via Ocultar Barra) */}
+        {!node.chromeHidden && (
+          <div
+            onPointerDown={onHeaderPointerDown}
+            onPointerMove={onHeaderPointerMove}
+            onPointerUp={onHeaderPointerUp}
+            className={`flex h-8 shrink-0 items-center justify-between gap-2 px-3 ${
+              node.isLocked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
+            }`}
+            style={{
+              borderBottom: '0.5px solid var(--border)',
+              ...headerStyle
+            }}
+          >
+            <div className="flex min-w-0 items-center gap-2">
+              {node.isLocked && <Lock className="h-3 w-3 shrink-0 text-amber-400" />}
+              {headerLeft}
+            </div>
+            <div className="flex shrink-0 items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+              {headerRight}
+            </div>
           </div>
+        )}
+
+        {/* Body (or Unloaded Placeholder) */}
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {node.isUnloaded ? (
+            <div className="flex h-full flex-col items-center justify-center gap-2 bg-[#1c1c20] p-4 text-center text-zinc-400">
+              <Moon className="h-6 w-6 opacity-60" />
+              <div className="text-xs font-medium text-zinc-200">{node.content.name} descarregado</div>
+              <button
+                type="button"
+                onClick={reloadUnloaded}
+                className="rounded-full bg-[#0a84ff] px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+              >
+                Carregar
+              </button>
+            </div>
+          ) : (
+            children
+          )}
         </div>
 
-        {/* Body */}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
-
-        {/* Subtle Corner Resize Handle */}
-        <div
-          onPointerDown={onResizePointerDown}
-          onPointerMove={onResizePointerMove}
-          onPointerUp={onResizePointerUp}
-          title="Resize"
-          className="group absolute right-0 bottom-0 z-20 h-4 w-4 cursor-nwse-resize"
-        >
-          <div className="absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br border-r-[1.5px] border-b-[1.5px] border-current opacity-20 transition-opacity group-hover:opacity-60" />
-        </div>
+        {/* Corner Resize Handle */}
+        {!node.isLocked && (
+          <div
+            onPointerDown={onResizePointerDown}
+            onPointerMove={onResizePointerMove}
+            onPointerUp={onResizePointerUp}
+            title="Redimensionar"
+            className="group absolute right-0 bottom-0 z-20 h-4 w-4 cursor-nwse-resize"
+          >
+            <div className="absolute right-1.5 bottom-1.5 h-2 w-2 rounded-br border-r-[1.5px] border-b-[1.5px] border-current opacity-20 transition-opacity group-hover:opacity-60" />
+          </div>
+        )}
       </div>
     </div>
   );

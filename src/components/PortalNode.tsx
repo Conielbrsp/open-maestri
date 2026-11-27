@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { ArrowLeft, ArrowRight, Globe, Monitor, RotateCw, Smartphone, Tablet } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Globe, Monitor, RotateCw, Smartphone, Tablet, VolumeX } from 'lucide-react';
 import { appStateAtom, updateActiveFloor } from '../store/canvasStore';
 import type { CanvasNode, PortalContent } from '../types';
 import { NodeShell } from './NodeShell';
@@ -25,7 +25,7 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || node.isUnloaded) return;
 
     const wv = document.createElement('webview');
     wv.setAttribute('src', content.url || 'https://example.com');
@@ -44,13 +44,28 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
       container.innerHTML = '';
       webviewRef.current = null;
     };
-  }, [node.id]);
+  }, [node.id, node.isUnloaded, content.partition]);
 
   useEffect(() => {
     if (webviewRef.current) {
       webviewRef.current.style.pointerEvents = isPointerActive ? 'auto' : 'none';
     }
   }, [isPointerActive]);
+
+  useEffect(() => {
+    const wv = webviewRef.current as unknown as { setAudioMuted?: (m: boolean) => void; reload?: () => void } | null;
+    try {
+      wv?.setAudioMuted?.(Boolean(content.isMuted));
+    } catch {
+      // webview may still be initializing
+    }
+  }, [content.isMuted]);
+
+  useEffect(() => {
+    if (!content.reloadNonce) return;
+    const wv = webviewRef.current as unknown as { reload?: () => void } | null;
+    wv?.reload?.();
+  }, [content.reloadNonce]);
 
   useEffect(() => {
     if (webviewRef.current && content.url) {
@@ -143,6 +158,7 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
         <>
           <Globe className="h-3.5 w-3.5 shrink-0 text-sky-400" />
           <span className="truncate text-xs font-semibold text-[var(--foreground)]">{content.name}</span>
+          {content.isMuted && <VolumeX className="h-3 w-3 shrink-0 text-amber-400" />}
         </>
       }
       headerRight={
@@ -159,16 +175,21 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
           <input
             value={urlDraft}
             onChange={(e) => setUrlDraft(e.target.value)}
-            className="w-40 rounded-md bg-black/20 px-2 py-0.5 font-mono text-[10.5px] text-[var(--foreground)] outline-none focus:w-56 focus:ring-1 focus:ring-sky-500 transition-all"
+            className="w-40 rounded-md bg-black/20 px-2 py-0.5 font-mono text-[10.5px] text-[var(--foreground)] outline-none transition-all focus:w-56 focus:ring-1 focus:ring-sky-500"
           />
         </form>
       }
     >
       <div ref={containerRef} className="relative flex-1 bg-white" />
+      {content.showSizeBadge && (
+        <div className="pointer-events-none absolute top-2 right-2 rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white">
+          {node.frame.width} × {node.frame.height}
+        </div>
+      )}
       {!isPointerActive && (
         <div className="pointer-events-none absolute inset-x-0 bottom-2.5 flex justify-center">
           <span className="rounded-full bg-black/65 px-2.5 py-0.5 text-[10px] text-white/90 backdrop-blur-xs">
-            Click to interact
+            Clique para interagir
           </span>
         </div>
       )}

@@ -23,36 +23,53 @@ export function createInitialState(homeDir: string): AppPersistedState {
   const term2 = uid('node');
   const note1 = uid('node');
   const portal1 = uid('node');
+  const text1 = uid('node');
 
   const ground: Floor = {
     id: groundId,
-    name: 'Ground',
+    name: 'Térreo',
     branch: 'main',
     cwd: homeDir,
     statusState: 'working',
-    statusText: 'Ready for multi-agent orchestration',
+    statusText: 'Pronto para orquestração multi-agente',
     camera: { x: -80, y: -40, zoom: 1 },
     drawings: [],
     nodes: [
       {
+        id: text1,
+        zIndex: 0,
+        frame: { x: 60, y: 12, width: 260, height: 64 },
+        content: {
+          kind: 'textBlock',
+          name: 'Título',
+          text: 'OpenMaestri',
+          fontSize: 32,
+          color: '#f4f4f5'
+        }
+      },
+      {
         id: term1,
         zIndex: 1,
-        frame: { x: 60, y: 80, width: 540, height: 360 },
+        frame: { x: 60, y: 96, width: 540, height: 350 },
         content: {
           kind: 'terminal',
           name: 'Maestro',
           preset: 'shell',
           command: '',
           cwd: homeDir,
-          role: 'Lead coordinator. Delegates work to connected agents via omaestri CLI.',
-          color: '#6366f1',
+          runLocation: 'workspace',
+          monitorActivity: true,
+          isMaestro: true,
+          fontSize: 13,
+          role: 'Coordenador principal. Delega tarefas aos agentes conectados via CLI omaestri.',
+          color: '#3b82f6',
           viewMode: 'terminal',
           chatHistory: [
             {
               id: uid('msg'),
               role: 'agent',
               sender: 'Maestro',
-              text: 'Terminal ready. Use the floating Composer below or switch between Terminal and Chat views!',
+              text: 'Terminal pronto! Clique com o botão direito em qualquer elemento para abrir o menu completo ou use o botão de Andares 3D no canto inferior direito.',
               ts: Date.now()
             }
           ]
@@ -68,7 +85,11 @@ export function createInitialState(homeDir: string): AppPersistedState {
           preset: 'shell',
           command: '',
           cwd: homeDir,
-          role: 'Researcher & code reviewer.',
+          runLocation: 'workspace',
+          monitorActivity: true,
+          isMaestro: false,
+          fontSize: 13,
+          role: 'Pesquisador e revisor de código.',
           color: '#10b981',
           viewMode: 'terminal',
           chatHistory: []
@@ -80,12 +101,12 @@ export function createInitialState(homeDir: string): AppPersistedState {
         frame: { x: 60, y: 490, width: 340, height: 240 },
         content: {
           kind: 'stickyNote',
-          name: 'Architecture Notes',
+          name: 'Notas da Arquitetura',
           color: 'amber',
           locked: false,
           preview: false,
           markdown:
-            '# OpenMaestri Workspace\n\n- Drag nodes or pan with **Space + Drag** / middle-click\n- Zoom with **Ctrl + Wheel** (crisp native mode at 100%)\n- Wire agents in **Connect Mode (C)**\n- Press **Ctrl + K** for the Command Palette\n- Inside any terminal run:\n  `node "$env:OPEN_MAESTRI_CLI" list`'
+            '# OpenMaestri\n\n- **Botão direito** em qualquer nó abre o menu completo\n- **Andares 3D** no botão de camadas (canto inferior direito)\n- **Novo Terminal** com presets e abas Detalhes / Aparência / Agente\n- **Ctrl + K** abre a Paleta de Comandos'
         }
       },
       {
@@ -97,7 +118,9 @@ export function createInitialState(homeDir: string): AppPersistedState {
           name: 'Docs Portal',
           url: 'https://example.com',
           partition: 'persist:portal-default',
-          viewportPreset: 'desktop'
+          viewportPreset: 'desktop',
+          isMuted: false,
+          showSizeBadge: false
         }
       }
     ],
@@ -110,7 +133,7 @@ export function createInitialState(homeDir: string): AppPersistedState {
 
   const ws: Workspace = {
     id: wsId,
-    name: 'Main Workspace',
+    name: 'Espaço Principal',
     rootDir: homeDir,
     activeFloorId: groundId,
     floors: [ground]
@@ -122,7 +145,8 @@ export function createInitialState(homeDir: string): AppPersistedState {
     showGrid: true,
     showMinimap: true,
     activeWorkspaceId: wsId,
-    workspaces: [ws]
+    workspaces: [ws],
+    partituras: []
   };
 }
 
@@ -135,6 +159,16 @@ export const sidebarOpenAtom = atom<boolean>(true);
 export const connectingFromNodeIdAtom = atom<string | null>(null);
 export const connectingPointerAtom = atom<Point | null>(null);
 export const messageFlightsAtom = atom<MessageFlight[]>([]);
+export const floorOverviewOpenAtom = atom<boolean>(false);
+export const newTerminalModalAtom = atom<{ open: boolean; editNodeId?: string | null; spawnAt?: Point | null }>({
+  open: false,
+  editNodeId: null,
+  spawnAt: null
+});
+export const nodeContextMenuAtom = atom<{ nodeId: string; x: number; y: number } | null>(null);
+export const copiedNodeAtom = atom<CanvasNode | null>(null);
+export const toastMessageAtom = atom<string | null>(null);
+
 export const defaultsAtom = atom<{ homeDir: string; defaultShell: string; cliPath: string; ipcPort: number }>({
   homeDir: '',
   defaultShell: 'powershell.exe',

@@ -226,7 +226,7 @@ export const TerminalNode: React.FC<Props> = ({ node, workspaceId, zoom, isSelec
             className="flex h-4 w-4 shrink-0 items-center justify-center rounded-md text-white shadow-xs"
             style={{ backgroundColor: content.color }}
           >
-            {content.name.toLowerCase() === 'maestro' ? (
+            {content.isMaestro || content.name.toLowerCase() === 'maestro' ? (
               <Crown className="h-2.5 w-2.5" />
             ) : (
               <Terminal className="h-2.5 w-2.5" />

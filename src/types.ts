@@ -1,8 +1,9 @@
 export type ThemeMode = 'dark' | 'light';
 export type ConnectionStyle = 'rope' | 'circuit';
 export type FloorStatusState = 'idle' | 'working' | 'blocked' | 'review' | 'done';
-export type NodeKind = 'terminal' | 'stickyNote' | 'portal';
+export type NodeKind = 'terminal' | 'stickyNote' | 'portal' | 'textBlock';
 export type ToolMode = 'select' | 'connect' | 'draw';
+export type TerminalPreset = 'shell' | 'claude' | 'codex' | 'antigravity' | 'opencode' | 'gemini';
 
 export interface Point {
   x: number;
@@ -16,24 +17,28 @@ export interface NodeFrame {
   height: number;
 }
 
-export interface TerminalContent {
-  kind: 'terminal';
-  name: string;
-  preset: 'shell' | 'claude' | 'codex' | 'gemini';
-  command: string;
-  cwd: string;
-  role: string;
-  color: string;
-  viewMode: 'terminal' | 'chat';
-  chatHistory: ChatMessage[];
-}
-
 export interface ChatMessage {
   id: string;
   role: 'user' | 'agent' | 'peer';
   sender: string;
   text: string;
   ts: number;
+}
+
+export interface TerminalContent {
+  kind: 'terminal';
+  name: string;
+  preset: TerminalPreset;
+  command: string;
+  cwd: string;
+  runLocation?: 'workspace' | 'local' | 'wsl';
+  monitorActivity?: boolean;
+  isMaestro?: boolean;
+  fontSize?: number;
+  role: string;
+  color: string;
+  viewMode: 'terminal' | 'chat';
+  chatHistory: ChatMessage[];
 }
 
 export interface StickyNoteContent {
@@ -51,14 +56,28 @@ export interface PortalContent {
   url: string;
   partition: string;
   viewportPreset: 'desktop' | 'mobile' | 'tablet';
+  isMuted?: boolean;
+  showSizeBadge?: boolean;
+  reloadNonce?: number;
 }
 
-export type CanvasNodeContent = TerminalContent | StickyNoteContent | PortalContent;
+export interface TextBlockContent {
+  kind: 'textBlock';
+  name: string;
+  text: string;
+  fontSize: number;
+  color: string;
+}
+
+export type CanvasNodeContent = TerminalContent | StickyNoteContent | PortalContent | TextBlockContent;
 
 export interface CanvasNode {
   id: string;
   frame: NodeFrame;
   zIndex: number;
+  isLocked?: boolean;
+  chromeHidden?: boolean;
+  isUnloaded?: boolean;
   content: CanvasNodeContent;
 }
 
@@ -73,6 +92,14 @@ export interface FreehandDrawing {
   color: string;
   width: number;
   points: Point[];
+}
+
+export interface Partitura {
+  id: string;
+  name: string;
+  nodes: CanvasNode[];
+  connections: RopeConnection[];
+  createdAt: number;
 }
 
 export interface Floor {
@@ -103,6 +130,7 @@ export interface AppPersistedState {
   showMinimap: boolean;
   activeWorkspaceId: string;
   workspaces: Workspace[];
+  partituras?: Partitura[];
 }
 
 export interface MessageFlight {

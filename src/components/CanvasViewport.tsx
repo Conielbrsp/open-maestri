@@ -1,41 +1,43 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useAtom, useAtomValue } from 'jotai';
-import { Globe, LayoutGrid, StickyNote, Terminal } from 'lucide-react';
+import { useAtom, useAtomValue, useSetAtom } from 'jotai';
+import { Globe, LayoutGrid, StickyNote, Terminal, Type } from 'lucide-react';
 import {
   activeFloorAtom,
   activeWorkspaceAtom,
   appStateAtom,
   connectingFromNodeIdAtom,
   connectingPointerAtom,
-  defaultsAtom,
+  copiedNodeAtom,
   drawColorAtom,
+  newTerminalModalAtom,
   selectedNodeIdsAtom,
   tidyFloorNodes,
   toolModeAtom,
   uid,
   updateActiveFloor
 } from '../store/canvasStore';
-import type { Point } from '../types';
+import type { CanvasNode, Point } from '../types';
 import { ConnectionsLayer } from './ConnectionsLayer';
 import { GraphPaperGrid } from './GraphPaperGrid';
 import { PortalNode } from './PortalNode';
 import { StickyNoteNode } from './StickyNoteNode';
 import { TerminalNode } from './TerminalNode';
+import { TextBlockNode } from './TextBlockNode';
 
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
-const AGENT_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4'];
 
 export const CanvasViewport: React.FC = () => {
   const [appState, setAppState] = useAtom(appStateAtom);
   const workspace = useAtomValue(activeWorkspaceAtom);
   const floor = useAtomValue(activeFloorAtom);
-  const defaults = useAtomValue(defaultsAtom);
   const [selectedIds, setSelectedIds] = useAtom(selectedNodeIdsAtom);
   const [toolMode, setToolMode] = useAtom(toolModeAtom);
   const drawColor = useAtomValue(drawColorAtom);
   const [connectingFrom, setConnectingFrom] = useAtom(connectingFromNodeIdAtom);
   const [, setConnectingPointer] = useAtom(connectingPointerAtom);
+  const setTerminalModal = useSetAtom(newTerminalModalAtom);
+  const copiedNode = useAtomValue(copiedNodeAtom);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [spacePressed, setSpacePressed] = useState(false);
@@ -47,13 +49,33 @@ export const CanvasViewport: React.FC = () => {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+      const inInput = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+      if (e.code === 'Space' && !inInput) {
         setSpacePressed(true);
       }
       if (e.key === 'Escape') {
         setConnectingFrom(null);
         setToolMode('select');
         setCtxMenu(null);
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !inInput && copiedNode) {
+        e.preventDefault();
+        const pasteId = uid('node');
+        const pasted: CanvasNode = {
+          ...JSON.parse(JSON.stringify(copiedNode)),
+          id: pasteId,
+          frame: { ...copiedNode.frame, x: copiedNode.frame.x + 40, y: copiedNode.frame.y + 40 }
+        };
+        setAppState((prev) =>
+          updateActiveFloor(prev, (fl) => ({
+            ...fl,
+            nodes: [
+              ...fl.nodes,
+              { ...pasted, zIndex: fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0) + 1 }
+            ]
+          }))
+        );
+        setSelectedIds(new Set([pasteId]));
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -65,7 +87,7 @@ export const CanvasViewport: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [setConnectingFrom, setToolMode]);
+  }, [setConnectingFrom, setToolMode, copiedNode, setAppState, setSelectedIds]);
 
   if (!floor || !workspace) return null;
   const { x: camX, y: camY, zoom } = floor.camera;
@@ -132,7 +154,6 @@ export const CanvasViewport: React.FC = () => {
         setConnectingFrom(null);
         return;
       }
-      // Start marquee selection box
       const rect = viewportRef.current?.getBoundingClientRect();
       const sx = e.clientX - (rect?.left ?? 0);
       const sy = e.clientY - (rect?.top ?? 0);
@@ -223,15 +244,20 @@ export const CanvasViewport: React.FC = () => {
     });
   };
 
-  const spawnAt = (kind: 'terminal' | 'stickyNote' | 'portal', world: Point) => {
+  const spawnAt = (kind: 'terminal' | 'stickyNote' | 'portal' | 'textBlock', world: Point) => {
     setCtxMenu(null);
     const x = Math.round(world.x);
     const y = Math.round(world.y);
+
+    if (kind === 'terminal') {
+      setTerminalModal({ open: true, editNodeId: null, spawnAt: { x, y } });
+      return;
+    }
+
     setAppState((prev) =>
       updateActiveFloor(prev, (fl) => {
         const nextZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0) + 1;
-        if (kind === 'terminal') {
-          const count = fl.nodes.filter((n) => n.content.kind === 'terminal').length + 1;
+        if (kind === 'textBlock') {
           return {
             ...fl,
             nodes: [
@@ -239,17 +265,13 @@ export const CanvasViewport: React.FC = () => {
               {
                 id: uid('node'),
                 zIndex: nextZ,
-                frame: { x, y, width: 520, height: 340 },
+                frame: { x, y, width: 240, height: 68 },
                 content: {
-                  kind: 'terminal',
-                  name: `Agent ${count}`,
-                  preset: 'shell',
-                  command: '',
-                  cwd: fl.cwd || workspace.rootDir || defaults.homeDir,
-                  role: '',
-                  color: AGENT_COLORS[count % AGENT_COLORS.length],
-                  viewMode: 'terminal',
-                  chatHistory: []
+                  kind: 'textBlock',
+                  name: 'Texto',
+                  text: 'Novo Texto',
+                  fontSize: 32,
+                  color: '#f4f4f5'
                 }
               }
             ]
@@ -266,8 +288,8 @@ export const CanvasViewport: React.FC = () => {
                 frame: { x, y, width: 300, height: 220 },
                 content: {
                   kind: 'stickyNote',
-                  name: `Note ${fl.nodes.length + 1}`,
-                  markdown: '# Note\n\n',
+                  name: `Nota ${fl.nodes.length + 1}`,
+                  markdown: '# Nota\n\n',
                   color: 'amber',
                   locked: false,
                   preview: false
@@ -340,7 +362,6 @@ export const CanvasViewport: React.FC = () => {
 
       <ConnectionsLayer />
 
-      {/* Camera-Transformed World Layer */}
       <div className="absolute" style={{ ...worldStyle, width: 0, height: 0, isolation: 'isolate' }}>
         <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" style={{ width: 1, height: 1 }}>
           {floor.drawings.map((drw) => (
@@ -378,6 +399,16 @@ export const CanvasViewport: React.FC = () => {
         ))}
 
         {floor.nodes.map((node) => {
+          if (node.content.kind === 'textBlock') {
+            return (
+              <TextBlockNode
+                key={node.id}
+                node={node}
+                zoom={zoom}
+                isSelected={selectedIds.has(node.id)}
+              />
+            );
+          }
           if (node.content.kind === 'stickyNote') {
             return (
               <StickyNoteNode
@@ -403,7 +434,6 @@ export const CanvasViewport: React.FC = () => {
         })}
       </div>
 
-      {/* Marquee Selection Box */}
       {marquee && (
         <div
           className="pointer-events-none absolute z-30 rounded border"
@@ -418,11 +448,10 @@ export const CanvasViewport: React.FC = () => {
         />
       )}
 
-      {/* Right-Click Canvas Context Menu */}
       {ctxMenu && (
         <div
           onPointerDown={(e) => e.stopPropagation()}
-          className="glass-pill absolute z-50 w-48 overflow-hidden rounded-xl p-1 text-xs text-[var(--foreground)]"
+          className="glass-pill absolute z-50 w-52 overflow-hidden rounded-xl p-1 text-xs text-[var(--foreground)]"
           style={{ left: ctxMenu.screenX, top: ctxMenu.screenY }}
         >
           <button
@@ -430,21 +459,28 @@ export const CanvasViewport: React.FC = () => {
             onClick={() => spawnAt('terminal', ctxMenu.world)}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
           >
-            <Terminal className="h-3.5 w-3.5 text-blue-400" /> New Terminal Here
+            <Terminal className="h-3.5 w-3.5 text-blue-400" /> Novo Terminal...
+          </button>
+          <button
+            type="button"
+            onClick={() => spawnAt('textBlock', ctxMenu.world)}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
+          >
+            <Type className="h-3.5 w-3.5 text-zinc-200" /> Novo Bloco de Texto
           </button>
           <button
             type="button"
             onClick={() => spawnAt('stickyNote', ctxMenu.world)}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
           >
-            <StickyNote className="h-3.5 w-3.5 text-amber-400" /> New Sticky Note Here
+            <StickyNote className="h-3.5 w-3.5 text-amber-400" /> Nova Nota Adesiva
           </button>
           <button
             type="button"
             onClick={() => spawnAt('portal', ctxMenu.world)}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
           >
-            <Globe className="h-3.5 w-3.5 text-sky-400" /> New Web Portal Here
+            <Globe className="h-3.5 w-3.5 text-sky-400" /> Novo Portal Web
           </button>
           <div className="my-1 h-px bg-white/10" />
           <button
@@ -455,7 +491,7 @@ export const CanvasViewport: React.FC = () => {
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
           >
-            <LayoutGrid className="h-3.5 w-3.5 text-emerald-400" /> Auto-Tidy Canvas
+            <LayoutGrid className="h-3.5 w-3.5 text-emerald-400" /> Organizar Canvas
           </button>
         </div>
       )}
