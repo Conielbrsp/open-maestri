@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { FileText, Folder, Globe, Layers, Plus, Shield, StickyNote, Terminal } from 'lucide-react';
+import { FileText, Folder, Globe, Layers, Plus, Shield, StickyNote, Terminal, Trash2 } from 'lucide-react';
 import {
   activeFloorAtom,
   activeWorkspaceAtom,
@@ -44,6 +44,9 @@ export const FloorOverviewStage: React.FC = () => {
       } else if (e.key === 'Enter') {
         const target = workspace.floors[focusedIndex];
         if (target) enterFloor(target.id);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && focusedIndex > 0) {
+        const target = workspace.floors[focusedIndex];
+        if (target) deleteFloor(target);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -60,6 +63,23 @@ export const FloorOverviewStage: React.FC = () => {
       )
     }));
     setOpen(false);
+  };
+
+  const deleteFloor = (fl: Floor) => {
+    if (workspace.floors[0]?.id === fl.id) return; // Never delete Térreo
+    for (const n of fl.nodes) {
+      if (n.content.kind === 'terminal') void window.openMaestri?.pty.kill(n.id);
+    }
+    setAppState((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((ws) => {
+        if (ws.id !== workspace.id) return ws;
+        const remaining = ws.floors.filter((x) => x.id !== fl.id);
+        const nextActive = ws.activeFloorId === fl.id ? (remaining[0]?.id ?? ws.activeFloorId) : ws.activeFloorId;
+        return { ...ws, activeFloorId: nextActive, floors: remaining };
+      })
+    }));
+    setFocusedIndex((i) => Math.max(0, Math.min(i, workspace.floors.length - 2)));
   };
 
   const handleWheel = (e: React.WheelEvent) => {
@@ -289,25 +309,36 @@ export const FloorOverviewStage: React.FC = () => {
           const isFocused = origIdx === focusedIndex;
           const isGround = origIdx === 0;
           return (
-            <button
-              key={fl.id}
-              type="button"
-              onClick={() => {
-                if (isFocused) enterFloor(fl.id);
-                else setFocusedIndex(origIdx);
-              }}
-              className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold shadow-lg transition ${
-                isFocused
-                  ? 'bg-[#0a84ff] px-3.5 py-1 text-white'
-                  : isGround
-                    ? 'bg-[#26262a] px-3.5 py-1 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
-                    : 'h-7 min-w-[28px] bg-[#26262a] px-2.5 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
-              }`}
-            >
-              {isGround && <Shield className="h-3 w-3" />}
-              {!isGround && isFocused && <Layers className="h-3 w-3" />}
-              <span>{fl.name}</span>
-            </button>
+            <div key={fl.id} className="group flex items-center gap-1.5">
+              {!isGround && (
+                <button
+                  type="button"
+                  onClick={() => deleteFloor(fl)}
+                  title={`Excluir andar ${fl.name}`}
+                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[#26262a] text-zinc-400 opacity-0 ring-1 ring-white/10 transition group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400"
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  if (isFocused) enterFloor(fl.id);
+                  else setFocusedIndex(origIdx);
+                }}
+                className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold shadow-lg transition ${
+                  isFocused
+                    ? 'bg-[#0a84ff] px-3.5 py-1 text-white'
+                    : isGround
+                      ? 'bg-[#26262a] px-3.5 py-1 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+                      : 'h-7 min-w-[28px] bg-[#26262a] px-2.5 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+                }`}
+              >
+                {isGround && <Shield className="h-3 w-3" />}
+                {!isGround && isFocused && <Layers className="h-3 w-3" />}
+                <span>{fl.name}</span>
+              </button>
+            </div>
           );
         })}
       </div>

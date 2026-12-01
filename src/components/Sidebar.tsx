@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAtom, useAtomValue } from 'jotai';
-import { CircleDashed, Layers, Monitor, Plus, Search, Terminal } from 'lucide-react';
+import { CircleDashed, Layers, Monitor, Plus, Search, Terminal, Trash2 } from 'lucide-react';
 import {
   activeFloorAtom,
   activeWorkspaceAtom,
@@ -155,34 +155,64 @@ export const Sidebar: React.FC = () => {
                   {floorsTopDown.map((fl, fIdx) => {
                     const isGround = fIdx === floorsTopDown.length - 1;
                     const isActiveFloor = isCurrentWs && fl.id === activeFloor?.id;
+                    const deleteFloor = (e: React.MouseEvent) => {
+                      e.stopPropagation();
+                      for (const n of fl.nodes) {
+                        if (n.content.kind === 'terminal') void window.openMaestri?.pty.kill(n.id);
+                      }
+                      setAppState((prev) => ({
+                        ...prev,
+                        workspaces: prev.workspaces.map((w) => {
+                          if (w.id !== ws.id) return w;
+                          const remaining = w.floors.filter((x) => x.id !== fl.id);
+                          const nextActive =
+                            w.activeFloorId === fl.id ? (remaining[0]?.id ?? w.activeFloorId) : w.activeFloorId;
+                          return { ...w, activeFloorId: nextActive, floors: remaining };
+                        })
+                      }));
+                    };
                     return (
-                      <button
+                      <div
                         key={fl.id}
-                        type="button"
-                        onClick={() =>
-                          setAppState((prev) => ({
-                            ...prev,
-                            activeWorkspaceId: ws.id,
-                            workspaces: prev.workspaces.map((w) =>
-                              w.id === ws.id ? { ...w, activeFloorId: fl.id } : w
-                            )
-                          }))
-                        }
-                        className={`relative flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
+                        className={`group relative flex w-full items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-left text-[12.5px] transition ${
                           isActiveFloor
                             ? 'bg-white/[0.11] font-semibold text-[var(--foreground)]'
                             : 'text-[var(--foreground)]/80 hover:bg-white/[0.06]'
                         }`}
                       >
-                        <span className="relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--surface)]">
-                          {isGround ? (
-                            <Layers className="h-3.5 w-3.5 text-zinc-300" />
-                          ) : (
-                            <CircleDashed className="h-3.5 w-3.5 text-zinc-400" />
-                          )}
-                        </span>
-                        <span className="truncate">{fl.name}</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAppState((prev) => ({
+                              ...prev,
+                              activeWorkspaceId: ws.id,
+                              workspaces: prev.workspaces.map((w) =>
+                                w.id === ws.id ? { ...w, activeFloorId: fl.id } : w
+                              )
+                            }))
+                          }
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span className="relative z-10 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[var(--surface)]">
+                            {isGround ? (
+                              <Layers className="h-3.5 w-3.5 text-zinc-300" />
+                            ) : (
+                              <CircleDashed className="h-3.5 w-3.5 text-zinc-400" />
+                            )}
+                          </span>
+                          <span className="truncate">{fl.name}</span>
+                        </button>
+                        {!isGround && (
+                          <button
+                            type="button"
+                            onClick={deleteFloor}
+                            title={`Excluir andar ${fl.name}`}
+                            className="rounded p-1 text-zinc-400 opacity-0 transition group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>
