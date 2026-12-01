@@ -207,13 +207,55 @@ export const App: React.FC = () => {
     );
   };
 
-  const pickWorkspaceFolder = async () => {
+  const attachFiles = async () => {
+    const picked = (await window.openMaestri?.dialog.pickFiles?.()) ?? [];
+    if (picked.length === 0) return;
+    const base = spawnPosition();
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => {
+        let maxZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0);
+        const created = picked.map((f, idx) => ({
+          id: uid('node'),
+          zIndex: ++maxZ,
+          frame: { x: base.x + idx * 32, y: base.y + idx * 32, width: 380, height: 280 },
+          content: {
+            kind: 'file' as const,
+            name: f.name,
+            filePath: f.path,
+            ext: f.ext,
+            size: f.size
+          }
+        }));
+        return { ...fl, nodes: [...fl.nodes, ...created] };
+      })
+    );
+  };
+
+  const addFileTree = async () => {
     const picked = await window.openMaestri?.dialog.pickDirectory();
-    if (!picked || !workspace) return;
-    setAppState((prev) => ({
-      ...prev,
-      workspaces: prev.workspaces.map((ws) => (ws.id === workspace.id ? { ...ws, rootDir: picked } : ws))
-    }));
+    if (!picked) return;
+    const pos = spawnPosition();
+    const folderName = picked.split(/[\\/]/).filter(Boolean).pop() || 'Pasta';
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => ({
+        ...fl,
+        nodes: [
+          ...fl.nodes,
+          {
+            id: uid('node'),
+            zIndex: fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0) + 1,
+            frame: { x: pos.x, y: pos.y, width: 360, height: 420 },
+            content: {
+              kind: 'fileTree',
+              name: folderName,
+              rootPath: picked,
+              viewMode: 'list',
+              showPreview: false
+            }
+          }
+        ]
+      }))
+    );
   };
 
   const tidyCanvas = () => {
@@ -343,9 +385,10 @@ export const App: React.FC = () => {
         <TopContextualBar
           onNewTerminal={openNewTerminal}
           onNewNote={addNote}
+          onAttachFiles={attachFiles}
+          onNewFileTree={addFileTree}
           onNewPortal={addPortal}
           onNewTextBlock={addTextBlock}
-          onPickWorkspaceFolder={pickWorkspaceFolder}
         />
 
         {/* Full-Bleed Canvas */}

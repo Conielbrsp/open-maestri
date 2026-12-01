@@ -25,6 +25,8 @@ import { ConnectionsLayer } from './ConnectionsLayer';
 import { BandContainer } from './BandContainer';
 import { GraphPaperGrid } from './GraphPaperGrid';
 import { PortalNode } from './PortalNode';
+import { FileNode } from './FileNode';
+import { FileTreeNode } from './FileTreeNode';
 import { StickyNoteNode } from './StickyNoteNode';
 import { TerminalNode } from './TerminalNode';
 import { TextBlockNode } from './TextBlockNode';
@@ -521,6 +523,16 @@ export const CanvasViewport: React.FC = () => {
           if (node.content.kind === 'stickyNote') {
             return (
               <StickyNoteNode key={node.id} node={node} zoom={zoom} isSelected={selectedIds.has(node.id)} />
+            );
+          }
+          if (node.content.kind === 'file') {
+            return (
+              <FileNode key={node.id} node={node} zoom={zoom} isSelected={selectedIds.has(node.id)} />
+            );
+          }
+          if (node.content.kind === 'fileTree') {
+            return (
+              <FileTreeNode key={node.id} node={node} zoom={zoom} isSelected={selectedIds.has(node.id)} />
             );
           }
           if (node.content.kind === 'portal') {

@@ -73,7 +73,9 @@ export const Minimap: React.FC = () => {
             ? NOTE_SWATCH[n.content.color] || '#FFE27A'
             : n.content.kind === 'portal'
               ? '#38bdf8'
-              : n.content.color || '#3b82f6';
+              : n.content.kind === 'file' || n.content.kind === 'fileTree'
+                ? '#a1a1aa'
+                : n.content.color || '#3b82f6';
         return (
           <div
             key={n.id}

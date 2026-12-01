@@ -8,6 +8,7 @@ import {
   Code,
   Eraser,
   Folder,
+  FolderCog,
   GitBranch,
   Globe,
   Hash,
@@ -64,17 +65,19 @@ const DRAW_COLORS = ['#ef4444', '#f59e0b', '#10b981', '#0a84ff', '#a855f7', '#f4
 interface Props {
   onNewTerminal: () => void;
   onNewNote: () => void;
+  onAttachFiles: () => void;
+  onNewFileTree: () => void;
   onNewPortal: () => void;
   onNewTextBlock: () => void;
-  onPickWorkspaceFolder: () => void;
 }
 
 export const TopContextualBar: React.FC<Props> = ({
   onNewTerminal,
   onNewNote,
+  onAttachFiles,
+  onNewFileTree,
   onNewPortal,
-  onNewTextBlock,
-  onPickWorkspaceFolder
+  onNewTextBlock
 }) => {
   const [, setAppState] = useAtom(appStateAtom);
   const floor = useAtomValue(activeFloorAtom);
@@ -178,16 +181,16 @@ export const TopContextualBar: React.FC<Props> = ({
         </button>
         <button
           type="button"
-          onClick={onNewNote}
-          title="Anexar / Nota Rápida"
+          onClick={onAttachFiles}
+          title="Anexar Arquivo..."
           className="rounded-full p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
         >
           <Paperclip className="h-4 w-4" />
         </button>
         <button
           type="button"
-          onClick={onPickWorkspaceFolder}
-          title="Abrir Pasta / Espaço de Trabalho"
+          onClick={onNewFileTree}
+          title="Árvore de Arquivos"
           className="rounded-full p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
         >
           <Folder className="h-4 w-4" />
@@ -559,6 +562,55 @@ export const TopContextualBar: React.FC<Props> = ({
             type="button"
             onClick={deleteSelectedNode}
             title="Apagar Terminal"
+            className="rounded-full p-1.5 text-zinc-300 hover:bg-rose-500/20 hover:text-rose-400"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Tier 2D: FileTree Contextual Sub-Bar (exact Image 2) */}
+      {toolMode !== 'draw' && singleSelectedNode?.content.kind === 'fileTree' && (
+        <div className="glass-pill pointer-events-auto flex items-center gap-1.5 rounded-full px-3 py-1.5 text-zinc-200">
+          <button
+            type="button"
+            onClick={() => {
+              if (singleSelectedNode.content.kind === 'fileTree') {
+                void window.openMaestri?.shell?.revealPath?.(singleSelectedNode.content.rootPath);
+              }
+            }}
+            title="Abrir Pasta no Explorer"
+            className="rounded-full p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white"
+          >
+            <Folder className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const picked = await window.openMaestri?.dialog.pickDirectory();
+              if (!picked) return;
+              const folderName = picked.split(/[\\/]/).filter(Boolean).pop() || 'Pasta';
+              setAppState((prev) =>
+                updateActiveFloor(prev, (fl) => ({
+                  ...fl,
+                  nodes: fl.nodes.map((n) =>
+                    n.id === singleSelectedNode.id && n.content.kind === 'fileTree'
+                      ? { ...n, content: { ...n.content, rootPath: picked, name: folderName } }
+                      : n
+                  )
+                }))
+              );
+            }}
+            title="Alterar Pasta Raiz..."
+            className="rounded-full p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white"
+          >
+            <FolderCog className="h-4 w-4" />
+          </button>
+          <div className="h-4 w-px bg-white/15" />
+          <button
+            type="button"
+            onClick={deleteSelectedNode}
+            title="Apagar Árvore de Arquivos"
             className="rounded-full p-1.5 text-zinc-300 hover:bg-rose-500/20 hover:text-rose-400"
           >
             <Trash2 className="h-4 w-4" />

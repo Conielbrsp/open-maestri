@@ -1,7 +1,7 @@
 export type ThemeMode = 'dark' | 'light';
 export type ConnectionStyle = 'rope' | 'circuit';
 export type FloorStatusState = 'idle' | 'working' | 'blocked' | 'review' | 'done';
-export type NodeKind = 'terminal' | 'stickyNote' | 'portal' | 'textBlock';
+export type NodeKind = 'terminal' | 'stickyNote' | 'portal' | 'textBlock' | 'file' | 'fileTree';
 export type ToolMode = 'select' | 'connect' | 'draw';
 export type DrawToolKind = 'pen' | 'brush' | 'smart' | 'arrow' | 'line' | 'rect';
 export type TerminalPreset = 'shell' | 'claude' | 'codex' | 'antigravity' | 'opencode' | 'gemini';
@@ -111,7 +111,43 @@ export interface TextBlockContent {
   color: string;
 }
 
-export type CanvasNodeContent = TerminalContent | StickyNoteContent | PortalContent | TextBlockContent;
+export interface FileNodeContent {
+  kind: 'file';
+  name: string;
+  filePath: string;
+  ext: string;
+  size: number;
+}
+
+export interface FileTreeContent {
+  kind: 'fileTree';
+  name: string;
+  rootPath: string;
+  viewMode?: 'list' | 'grid';
+  showPreview?: boolean;
+}
+
+export interface FsEntry {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+}
+
+export interface GitDirStatus {
+  ok: boolean;
+  branch: string;
+  changedCount: number;
+  changedTop: string[];
+}
+
+export type CanvasNodeContent =
+  | TerminalContent
+  | StickyNoteContent
+  | PortalContent
+  | TextBlockContent
+  | FileNodeContent
+  | FileTreeContent;
 
 export interface CanvasNode {
   id: string;
@@ -243,9 +279,17 @@ export interface OpenMaestriBridge {
   };
   shell?: {
     openExternal(url: string): Promise<void>;
+    revealPath?(targetPath: string): Promise<void>;
+    openPath?(targetPath: string): Promise<void>;
+  };
+  fs?: {
+    listDir(dirPath: string): Promise<{ ok: boolean; entries: FsEntry[]; error?: string }>;
+    readFile(filePath: string): Promise<{ ok: boolean; content: string; truncated: boolean; error?: string }>;
+    gitStatus(rootDir: string): Promise<GitDirStatus>;
   };
   dialog: {
     pickDirectory(): Promise<string | null>;
+    pickFiles?(): Promise<{ path: string; name: string; ext: string; size: number }[]>;
   };
   window: {
     minimize(): void;
