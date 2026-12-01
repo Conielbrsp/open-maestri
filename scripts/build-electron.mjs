@@ -24,4 +24,13 @@ await Promise.all([
   })
 ]);
 
-console.log('Built dist-electron/main.cjs and dist-electron/preload.cjs');
+// sandbox:true preloads may only require('electron') — fail the build otherwise.
+const preload = fs.readFileSync('dist-electron/preload.cjs', 'utf8');
+const requires = [...preload.matchAll(/require\(["']([^"']+)["']\)/g)].map((m) => m[1]);
+const forbidden = requires.filter((r) => r !== 'electron');
+if (forbidden.length > 0) {
+  console.error(`Sandboxed preload must only require "electron"; found: ${forbidden.join(', ')}`);
+  process.exit(1);
+}
+
+console.log('Built dist-electron/main.cjs and dist-electron/preload.cjs (sandbox-safe preload)');

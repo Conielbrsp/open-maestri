@@ -6,10 +6,15 @@
   "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "vite",
+    "dev:canvas": "vite",
     "build:renderer": "vite build",
     "build:electron": "node scripts/build-electron.mjs",
+    "build:core": "cargo +stable-x86_64-pc-windows-gnu build --bin open-maestri",
     "build": "npm run build:renderer && npm run build:electron",
     "typecheck": "tsc --noEmit",
+    "test:core": "cargo +stable-x86_64-pc-windows-gnu test --offline",
+    "test:electron": "node --test tests/electronCore.test.mjs",
+    "test": "npm run test:electron",
     "start": "npm run build && electron ."
   },
   "dependencies": {

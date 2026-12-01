@@ -1,0 +1,17 @@
+[package]
+name = "open-maestri-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Dual-mode Core Daemon (--serve) and agent CLI binary for Open-maestri"
+
+[[bin]]
+name = "open-maestri"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+open-maestri-core = { path = "../open-maestri-core" }
+serde.workspace = true
+serde_json.workspace = true

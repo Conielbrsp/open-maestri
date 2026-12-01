@@ -1,6 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSetAtom } from 'jotai';
-import { ArrowLeft, ArrowRight, Globe, Monitor, RotateCw, Smartphone, Tablet, VolumeX } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  ExternalLink,
+  Globe,
+  Loader2,
+  Monitor,
+  RotateCw,
+  Smartphone,
+  Tablet,
+  VolumeX
+} from 'lucide-react';
 import { appStateAtom, updateActiveFloor } from '../store/canvasStore';
 import type { CanvasNode, PortalContent } from '../types';
 import { NodeShell } from './NodeShell';
@@ -18,6 +30,10 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
   const containerRef = useRef<HTMLDivElement | null>(null);
   const webviewRef = useRef<HTMLElement | null>(null);
   const [urlDraft, setUrlDraft] = useState(content.url);
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** URL the webview navigated to by itself (links), so we don't reload it again from state. */
+  const lastNavigatedRef = useRef<string | null>(null);
 
   useEffect(() => {
     setUrlDraft(content.url);
@@ -40,7 +56,39 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
     container.appendChild(wv);
     webviewRef.current = wv;
 
+    // Native webview lifecycle -> URL bar, loading indicator, error overlay.
+    const onNavigate = (ev: Event) => {
+      const url = (ev as Event & { url?: string }).url;
+      if (url) {
+        setUrlDraft(url);
+        lastNavigatedRef.current = url;
+      }
+      setLoadError(null);
+    };
+    const onStart = () => {
+      setLoading(true);
+      setLoadError(null);
+    };
+    const onStop = () => setLoading(false);
+    const onFail = (ev: Event) => {
+      const e = ev as Event & { errorCode?: number; errorDescription?: string; isMainFrame?: boolean; validatedURL?: string };
+      // -3 = ERR_ABORTED (user navigated away); ignore sub-frame failures.
+      if (e.errorCode === -3 || e.isMainFrame === false) return;
+      setLoading(false);
+      setLoadError(`${e.errorDescription || 'Falha ao carregar'} (${e.errorCode ?? '?'})${e.validatedURL ? ` — ${e.validatedURL}` : ''}`);
+    };
+    wv.addEventListener('did-navigate', onNavigate);
+    wv.addEventListener('did-navigate-in-page', onNavigate);
+    wv.addEventListener('did-start-loading', onStart);
+    wv.addEventListener('did-stop-loading', onStop);
+    wv.addEventListener('did-fail-load', onFail);
+
     return () => {
+      wv.removeEventListener('did-navigate', onNavigate);
+      wv.removeEventListener('did-navigate-in-page', onNavigate);
+      wv.removeEventListener('did-start-loading', onStart);
+      wv.removeEventListener('did-stop-loading', onStop);
+      wv.removeEventListener('did-fail-load', onFail);
       container.innerHTML = '';
       webviewRef.current = null;
     };
@@ -68,7 +116,7 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
   }, [content.reloadNonce]);
 
   useEffect(() => {
-    if (webviewRef.current && content.url) {
+    if (webviewRef.current && content.url && content.url !== lastNavigatedRef.current) {
       const current = webviewRef.current.getAttribute('src');
       if (current !== content.url) webviewRef.current.setAttribute('src', content.url);
     }
@@ -170,7 +218,15 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
             <ArrowRight className="h-3 w-3" />
           </button>
           <button type="button" onClick={() => wvCall('reload')} className="rounded p-0.5 text-[var(--muted)] hover:bg-white/10">
-            <RotateCw className="h-3 w-3" />
+            {loading ? <Loader2 className="h-3 w-3 animate-spin text-sky-400" /> : <RotateCw className="h-3 w-3" />}
+          </button>
+          <button
+            type="button"
+            title="Abrir no navegador externo"
+            onClick={() => void window.openMaestri?.shell?.openExternal(urlDraft)}
+            className="rounded p-0.5 text-[var(--muted)] hover:bg-white/10"
+          >
+            <ExternalLink className="h-3 w-3" />
           </button>
           <input
             value={urlDraft}
@@ -181,6 +237,22 @@ export const PortalNode: React.FC<Props> = ({ node, zoom, isSelected, isPointerA
       }
     >
       <div ref={containerRef} className="relative flex-1 bg-white" />
+      {loadError && (
+        <div className="absolute inset-x-0 top-0 bottom-0 flex flex-col items-center justify-center gap-2 bg-zinc-900/92 p-6 text-center">
+          <AlertTriangle className="h-5 w-5 text-amber-400" />
+          <div className="text-xs text-zinc-200">{loadError}</div>
+          <button
+            type="button"
+            onClick={() => {
+              setLoadError(null);
+              wvCall('reload');
+            }}
+            className="rounded-full bg-white/10 px-3 py-1 text-[11px] text-white hover:bg-white/20"
+          >
+            Tentar novamente
+          </button>
+        </div>
+      )}
       {content.showSizeBadge && (
         <div className="pointer-events-none absolute top-2 right-2 rounded-full bg-black/75 px-2 py-0.5 font-mono text-[10px] text-white">
           {node.frame.width} × {node.frame.height}

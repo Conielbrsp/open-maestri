@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useSetAtom } from 'jotai';
+import { useAtomValue, useSetAtom } from 'jotai';
 import { Terminal as XTerm } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
-import { Crown, MessageSquare, Send, Terminal } from 'lucide-react';
-import { appStateAtom, uid, updateActiveFloor } from '../store/canvasStore';
+import { Crown, Inbox, MessageSquare, Send, Terminal } from 'lucide-react';
+import { appStateAtom, asksInFlightAtom, terminalActivityAtom, uid, updateActiveFloor } from '../store/canvasStore';
 import type { CanvasNode, TerminalContent } from '../types';
 import { NodeShell } from './NodeShell';
 
@@ -26,6 +26,8 @@ export const TerminalNode: React.FC<Props> = ({ node, workspaceId, zoom, isSelec
   const fitRef = useRef<FitAddon | null>(null);
   const [status, setStatus] = useState<'booting' | 'live' | 'exited'>('booting');
   const [chatInput, setChatInput] = useState('');
+  const activity = useAtomValue(terminalActivityAtom)[node.id] ?? 'idle';
+  const incomingAsk = useAtomValue(asksInFlightAtom).find((a) => a.toTerminalId === node.id);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -75,9 +77,24 @@ export const TerminalNode: React.FC<Props> = ({ node, workspaceId, zoom, isSelec
       window.openMaestri?.pty.write(node.id, data);
     });
 
+    // Scrollback hydration: buffer live chunks until the host returns the raw
+    // scrollback snapshot. IPC replies are ordered after earlier sends, so any
+    // chunk queued before the reply is already contained in the snapshot.
+    let hydrating = Boolean(window.openMaestri?.pty.getScrollback);
     const unsubData = window.openMaestri?.pty.onData(({ terminalId, data }) => {
-      if (terminalId === node.id) term.write(data);
+      if (terminalId !== node.id || hydrating) return;
+      term.write(data);
     });
+    if (hydrating) {
+      void window.openMaestri!.pty.getScrollback!(node.id)
+        .then((scrollback) => {
+          if (scrollback) term.write(scrollback);
+        })
+        .catch(() => {})
+        .finally(() => {
+          hydrating = false;
+        });
+    }
 
     const unsubExit = window.openMaestri?.pty.onExit(({ terminalId, code }) => {
       if (terminalId === node.id) {
@@ -245,12 +262,36 @@ export const TerminalNode: React.FC<Props> = ({ node, workspaceId, zoom, isSelec
         </>
       }
       headerRight={
-        <span
-          title={status}
-          className={`h-2 w-2 rounded-full ${
-            status === 'live' ? 'bg-emerald-400' : status === 'booting' ? 'animate-pulse bg-amber-400' : 'bg-rose-400'
-          }`}
-        />
+        <span className="flex items-center gap-1.5">
+          {incomingAsk && (
+            <span
+              title={`Pergunta de outro agente em andamento${incomingAsk.promptPreview ? `: ${incomingAsk.promptPreview}` : ''}`}
+              className="flex animate-pulse items-center gap-1 rounded-full bg-violet-500/25 px-1.5 py-0.5 text-[10px] font-medium text-violet-300"
+            >
+              <Inbox className="h-2.5 w-2.5" /> ask
+            </span>
+          )}
+          {status === 'live' && (
+            <span
+              title={`Atividade (FNV-1a): ${activity}`}
+              className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                activity === 'busy'
+                  ? 'animate-pulse bg-amber-500/20 text-amber-300'
+                  : activity === 'settled'
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-white/8 text-zinc-400'
+              }`}
+            >
+              {activity === 'busy' ? 'trabalhando' : activity === 'settled' ? 'pronto' : 'ocioso'}
+            </span>
+          )}
+          <span
+            title={status}
+            className={`h-2 w-2 rounded-full ${
+              status === 'live' ? 'bg-emerald-400' : status === 'booting' ? 'animate-pulse bg-amber-400' : 'bg-rose-400'
+            }`}
+          />
+        </span>
       }
     >
       <div

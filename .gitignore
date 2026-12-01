@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-electron/
+target/
 *.log
 .DS_Store
 .open-maestri/
