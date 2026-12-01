@@ -1,25 +1,19 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
 import {
+  AlignLeft,
   Cable,
-  Eraser,
   GitBranch,
-  Globe,
   Grid3X3,
   Layers,
   LayoutGrid,
-  Link2,
   Map as MapIcon,
   Minus,
   Moon,
-  MousePointer2,
-  PanelLeft,
-  PenTool,
+  MoreHorizontal,
   Plus,
   Search,
-  StickyNote,
   Sun,
-  Terminal,
   Type
 } from 'lucide-react';
 import {
@@ -35,7 +29,6 @@ import {
   sidebarOpenAtom,
   tidyFloorNodes,
   toastMessageAtom,
-  toolModeAtom,
   uid,
   updateActiveFloor
 } from './store/canvasStore';
@@ -47,19 +40,20 @@ import { Minimap } from './components/Minimap';
 import { NewTerminalModal } from './components/NewTerminalModal';
 import { NodeContextMenu } from './components/NodeContextMenu';
 import { Sidebar } from './components/Sidebar';
+import { TopContextualBar } from './components/TopContextualBar';
 
 export const App: React.FC = () => {
   const [appState, setAppState] = useAtom(appStateAtom);
   const workspace = useAtomValue(activeWorkspaceAtom);
   const floor = useAtomValue(activeFloorAtom);
-  const [toolMode, setToolMode] = useAtom(toolModeAtom);
   const [sidebarOpen, setSidebarOpen] = useAtom(sidebarOpenAtom);
   const setPaletteOpen = useSetAtom(commandPaletteOpenAtom);
-  const setDefaults = useSetAtom(defaultsAtom);
+  const [defaults, setDefaults] = useAtom(defaultsAtom);
   const setFlights = useSetAtom(messageFlightsAtom);
   const [floorOverviewOpen, setFloorOverviewOpen] = useAtom(floorOverviewOpenAtom);
   const setTerminalModal = useSetAtom(newTerminalModalAtom);
   const toast = useAtomValue(toastMessageAtom);
+  const [appMenuOpen, setAppMenuOpen] = useState(false);
   const hydratedRef = useRef(false);
 
   useEffect(() => {
@@ -157,13 +151,7 @@ export const App: React.FC = () => {
             id: uid('node'),
             zIndex: fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0) + 1,
             frame: { x: pos.x, y: pos.y, width: 240, height: 68 },
-            content: {
-              kind: 'textBlock',
-              name: 'Texto',
-              text: '',
-              fontSize: 32,
-              color: '#f4f4f5'
-            }
+            content: { kind: 'textBlock', name: 'Texto', text: '', fontSize: 32, color: '#f4f4f5' }
           }
         ]
       }))
@@ -184,7 +172,7 @@ export const App: React.FC = () => {
             content: {
               kind: 'stickyNote',
               name: `Nota ${fl.nodes.length + 1}`,
-              markdown: '# Nova Nota\n\n',
+              markdown: '',
               color: 'amber',
               locked: false,
               preview: false
@@ -219,12 +207,17 @@ export const App: React.FC = () => {
     );
   };
 
-  const tidyCanvas = () => {
-    setAppState((prev) => updateActiveFloor(prev, (fl) => ({ ...fl, nodes: tidyFloorNodes(fl.nodes) })));
+  const pickWorkspaceFolder = async () => {
+    const picked = await window.openMaestri?.dialog.pickDirectory();
+    if (!picked || !workspace) return;
+    setAppState((prev) => ({
+      ...prev,
+      workspaces: prev.workspaces.map((ws) => (ws.id === workspace.id ? { ...ws, rootDir: picked } : ws))
+    }));
   };
 
-  const clearDrawings = () => {
-    setAppState((prev) => updateActiveFloor(prev, (fl) => ({ ...fl, drawings: [] })));
+  const tidyCanvas = () => {
+    setAppState((prev) => updateActiveFloor(prev, (fl) => ({ ...fl, nodes: tidyFloorNodes(fl.nodes) })));
   };
 
   const toggleTheme = () => {
@@ -266,6 +259,9 @@ export const App: React.FC = () => {
     { id: 'reset-cam', label: 'Resetar Câmera para 100%', icon: PALETTE_ICONS.tidy, run: resetZoom }
   ];
 
+  // Keep defaults referenced cleanly
+  void defaults;
+
   return (
     <div className="relative flex h-full w-full overflow-hidden">
       <Sidebar />
@@ -273,128 +269,89 @@ export const App: React.FC = () => {
       <main className="relative flex-1 overflow-hidden">
         <div className="app-drag pointer-events-auto absolute top-0 right-36 left-0 z-20 h-9" />
 
-        {!sidebarOpen && (
-          <div className="app-no-drag glass-pill absolute top-3 left-3 z-40 flex items-center gap-1.5 rounded-full py-1 pr-3 pl-1.5">
+        {/* Top-Left Floating Pill (≡ | •••) right outside the Sidebar */}
+        <div className="app-no-drag glass-pill absolute top-3 left-3 z-40 flex items-center gap-0.5 rounded-full px-1.5 py-1">
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title={sidebarOpen ? 'Ocultar Sidebar' : 'Mostrar Sidebar'}
+            className="rounded-full p-1.5 text-zinc-200 hover:bg-white/10"
+          >
+            <AlignLeft className="h-3.5 w-3.5" />
+          </button>
+          <div className="relative">
             <button
               type="button"
-              onClick={() => setSidebarOpen(true)}
-              title="Abrir Sidebar"
-              className="rounded-full p-1 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
+              onClick={() => setAppMenuOpen((v) => !v)}
+              title="Opções do Canvas"
+              className="rounded-full p-1.5 text-zinc-200 hover:bg-white/10"
             >
-              <PanelLeft className="h-3.5 w-3.5" />
+              <MoreHorizontal className="h-3.5 w-3.5" />
             </button>
-            <span className="text-xs font-semibold text-[var(--foreground)]">{workspace?.name}</span>
+            {appMenuOpen && (
+              <div
+                onMouseLeave={() => setAppMenuOpen(false)}
+                className="glass-pill absolute top-9 left-0 z-50 w-48 rounded-xl p-1 text-xs text-[var(--foreground)]"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    tidyCanvas();
+                    setAppMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-emerald-400" /> Organizar Canvas
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAppState((p) => ({ ...p, showGrid: !p.showGrid }));
+                    setAppMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
+                >
+                  <Grid3X3 className="h-3.5 w-3.5 text-zinc-300" /> {appState.showGrid ? 'Ocultar Grade' : 'Mostrar Grade'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    toggleTheme();
+                    setAppMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
+                >
+                  {appState.theme === 'dark' ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-300" />}
+                  {appState.theme === 'dark' ? 'Tema Claro' : 'Tema Escuro'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPaletteOpen(true);
+                    setAppMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10"
+                >
+                  <Search className="h-3.5 w-3.5 text-blue-400" /> Paleta (Ctrl+K)
+                </button>
+              </div>
+            )}
           </div>
-        )}
-
-        {/* Top-Center Floating Glassmorphic Tool Dock */}
-        <div className="app-no-drag glass-pill absolute top-3 left-1/2 z-40 flex -translate-x-1/2 items-center gap-0.5 rounded-full px-1.5 py-1">
-          <button
-            type="button"
-            onClick={() => setToolMode('select')}
-            title="Selecionar & Marquee (Esc)"
-            className={`rounded-full p-1.5 transition ${toolMode === 'select' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
-          >
-            <MousePointer2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setToolMode(toolMode === 'connect' ? 'select' : 'connect')}
-            title="Modo Conectar Corda"
-            className={`rounded-full p-1.5 transition ${toolMode === 'connect' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
-          >
-            <Link2 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setToolMode(toolMode === 'draw' ? 'select' : 'draw')}
-            title="Desenho Livre"
-            className={`rounded-full p-1.5 transition ${toolMode === 'draw' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]'}`}
-          >
-            <PenTool className="h-3.5 w-3.5" />
-          </button>
-          {floor && floor.drawings.length > 0 && (
-            <button
-              type="button"
-              onClick={clearDrawings}
-              title="Limpar Desenhos"
-              className="rounded-full p-1.5 text-[var(--muted)] hover:bg-rose-500/20 hover:text-rose-400"
-            >
-              <Eraser className="h-3.5 w-3.5" />
-            </button>
-          )}
-
-          <div className="mx-1 h-4 w-px bg-white/12" />
-
-          <button
-            type="button"
-            onClick={openNewTerminal}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
-          >
-            <Terminal className="h-3.5 w-3.5 text-blue-400" /> Terminal
-          </button>
-          <button
-            type="button"
-            onClick={addTextBlock}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
-          >
-            <Type className="h-3.5 w-3.5 text-zinc-200" /> Texto
-          </button>
-          <button
-            type="button"
-            onClick={addNote}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
-          >
-            <StickyNote className="h-3.5 w-3.5 text-amber-400" /> Nota
-          </button>
-          <button
-            type="button"
-            onClick={addPortal}
-            className="flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium text-[var(--foreground)] hover:bg-white/10"
-          >
-            <Globe className="h-3.5 w-3.5 text-sky-400" /> Portal
-          </button>
-
-          <div className="mx-1 h-4 w-px bg-white/12" />
-
-          <button
-            type="button"
-            onClick={tidyCanvas}
-            title="Organizar Canvas"
-            className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-          >
-            <LayoutGrid className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setAppState((p) => ({ ...p, showGrid: !p.showGrid }))}
-            title="Alternar Grade"
-            className={`rounded-full p-1.5 ${appState.showGrid ? 'text-[var(--foreground)]' : 'text-[var(--muted)]'} hover:bg-white/10`}
-          >
-            <Grid3X3 className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title="Alternar Tema"
-            className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-          >
-            {appState.theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            onClick={() => setPaletteOpen(true)}
-            title="Paleta de Comandos (Ctrl+K)"
-            className="rounded-full p-1.5 text-[var(--muted)] hover:bg-white/10 hover:text-[var(--foreground)]"
-          >
-            <Search className="h-3.5 w-3.5" />
-          </button>
         </div>
+
+        {/* 2-Tier Top Floating Dock & Contextual Sub-Bar */}
+        <TopContextualBar
+          onNewTerminal={openNewTerminal}
+          onNewNote={addNote}
+          onNewPortal={addPortal}
+          onNewTextBlock={addTextBlock}
+          onPickWorkspaceFolder={pickWorkspaceFolder}
+        />
 
         {/* Full-Bleed Canvas */}
         <CanvasViewport />
 
-        {/* Bottom-Left Floating Floor Pill (clicking opens 3D Floor Overview) */}
+        {/* Bottom-Left Floating Floor Pill */}
         {floor && (
           <button
             type="button"
@@ -410,10 +367,10 @@ export const App: React.FC = () => {
           </button>
         )}
 
-        {/* Bottom-Center Composer */}
+        {/* Bottom-Center Floating Composer */}
         <AgentPromptComposer />
 
-        {/* Bottom-Right Minimap & Maestri-style Round Controls + Zoom Pill (- 100% +) */}
+        {/* Bottom-Right Minimap + Round Controls & Zoom Pill */}
         <Minimap />
         <div className="pointer-events-auto absolute right-4 bottom-4 z-50 flex items-center gap-1.5">
           <button
@@ -472,9 +429,8 @@ export const App: React.FC = () => {
           </div>
         </div>
 
-        {/* Subtle Toast Feedback */}
         {toast && (
-          <div className="glass-pill pointer-events-none fixed top-16 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium text-white">
+          <div className="glass-pill pointer-events-none fixed top-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium text-white">
             {toast}
           </div>
         )}

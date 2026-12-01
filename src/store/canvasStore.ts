@@ -1,12 +1,16 @@
 import { atom } from 'jotai';
 import type {
   AppPersistedState,
+  Band,
   CanvasNode,
   ConnectionStyle,
+  DaemonStatus,
   Floor,
   FreehandDrawing,
   MessageFlight,
   Point,
+  RuntimeDefaults,
+  TerminalActivityState,
   ThemeMode,
   ToolMode,
   Workspace
@@ -153,7 +157,11 @@ export function createInitialState(homeDir: string): AppPersistedState {
 export const appStateAtom = atom<AppPersistedState>(createInitialState(''));
 export const selectedNodeIdsAtom = atom<Set<string>>(new Set<string>());
 export const toolModeAtom = atom<ToolMode>('select');
-export const drawColorAtom = atom<string>('#f59e0b');
+export const drawToolAtom = atom<'pen' | 'brush' | 'smart' | 'arrow' | 'line' | 'rect'>('pen');
+export const drawColorAtom = atom<string>('#ef4444');
+export const drawWidthAtom = atom<number>(3);
+export const drawDashedAtom = atom<boolean>(false);
+export const drawFilledAtom = atom<boolean>(false);
 export const commandPaletteOpenAtom = atom<boolean>(false);
 export const sidebarOpenAtom = atom<boolean>(true);
 export const connectingFromNodeIdAtom = atom<string | null>(null);
@@ -169,12 +177,27 @@ export const nodeContextMenuAtom = atom<{ nodeId: string; x: number; y: number }
 export const copiedNodeAtom = atom<CanvasNode | null>(null);
 export const toastMessageAtom = atom<string | null>(null);
 
-export const defaultsAtom = atom<{ homeDir: string; defaultShell: string; cliPath: string; ipcPort: number }>({
+export const defaultsAtom = atom<RuntimeDefaults>({
   homeDir: '',
   defaultShell: 'powershell.exe',
   cliPath: '',
   ipcPort: 0
 });
+
+/** Live FNV-1a activity per terminal id (busy / settled / idle). */
+export const terminalActivityAtom = atom<Record<string, TerminalActivityState>>({});
+/** Rust Core Daemon connection status (Named Pipe vs HTTP fallback). */
+export const daemonStatusAtom = atom<DaemonStatus>({ connected: false, mode: 'http-fallback' });
+/** Pending inter-agent asks reported by the Core Daemon. */
+export const asksInFlightAtom = atom<AskInFlightInfo[]>([]);
+
+export interface AskInFlightInfo {
+  askId: string;
+  fromTerminalId: string;
+  toTerminalId: string;
+  startedAt?: string;
+  promptPreview?: string;
+}
 
 export const activeWorkspaceAtom = atom((get) => {
   const s = get(appStateAtom);
@@ -231,3 +254,49 @@ export function tidyFloorNodes(nodes: CanvasNode[]): CanvasNode[] {
 export type SetThemeAction = ThemeMode;
 export type SetConnectionStyleAction = ConnectionStyle;
 export type DrawingDraft = FreehandDrawing;
+
+export const BAND_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
+const BAND_PAD = 28;
+const BAND_HEADER = 34;
+
+/** Returns a band resized to tightly wrap its member nodes (no-op if it has none). */
+export function fitBandToMembers(band: Band, nodes: CanvasNode[]): Band {
+  const members = nodes.filter((n) => band.memberNodeIds.includes(n.id));
+  if (members.length === 0) return band;
+  const minX = Math.min(...members.map((n) => n.frame.x));
+  const minY = Math.min(...members.map((n) => n.frame.y));
+  const maxX = Math.max(...members.map((n) => n.frame.x + n.frame.width));
+  const maxY = Math.max(...members.map((n) => n.frame.y + n.frame.height));
+  return {
+    ...band,
+    x: minX - BAND_PAD,
+    y: minY - BAND_PAD - BAND_HEADER,
+    width: maxX - minX + BAND_PAD * 2,
+    height: maxY - minY + BAND_PAD * 2 + BAND_HEADER
+  };
+}
+
+/** Node ids whose center lies inside the band bounds. */
+export function nodesInsideBand(band: Band, nodes: CanvasNode[]): string[] {
+  return nodes
+    .filter((n) => {
+      const cx = n.frame.x + n.frame.width / 2;
+      const cy = n.frame.y + n.frame.height / 2;
+      return cx >= band.x && cx <= band.x + band.width && cy >= band.y && cy <= band.y + band.height;
+    })
+    .map((n) => n.id);
+}
+
+export function createBand(nodes: CanvasNode[], selectedIds: Set<string>, at: Point, index: number): Band {
+  const base: Band = {
+    id: uid('band'),
+    title: `Banda ${index + 1}`,
+    color: BAND_COLORS[index % BAND_COLORS.length],
+    x: at.x,
+    y: at.y,
+    width: 640,
+    height: 420,
+    memberNodeIds: nodes.filter((n) => selectedIds.has(n.id)).map((n) => n.id)
+  };
+  return fitBandToMembers(base, nodes);
+}

@@ -9,6 +9,10 @@ import {
   connectingPointerAtom,
   copiedNodeAtom,
   drawColorAtom,
+  drawDashedAtom,
+  drawFilledAtom,
+  drawToolAtom,
+  drawWidthAtom,
   newTerminalModalAtom,
   selectedNodeIdsAtom,
   tidyFloorNodes,
@@ -16,8 +20,9 @@ import {
   uid,
   updateActiveFloor
 } from '../store/canvasStore';
-import type { CanvasNode, Point } from '../types';
+import type { CanvasNode, FreehandDrawing, Point } from '../types';
 import { ConnectionsLayer } from './ConnectionsLayer';
+import { BandContainer } from './BandContainer';
 import { GraphPaperGrid } from './GraphPaperGrid';
 import { PortalNode } from './PortalNode';
 import { StickyNoteNode } from './StickyNoteNode';
@@ -27,13 +32,98 @@ import { TextBlockNode } from './TextBlockNode';
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 2.5;
 
+function renderDrawingElement(drw: FreehandDrawing): React.ReactNode {
+  const pts = drw.points;
+  if (pts.length < 2) return null;
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const dash = drw.dashed ? `${drw.width * 2.5} ${drw.width * 2}` : undefined;
+  const shape = drw.shape ?? 'pen';
+
+  if (shape === 'rect') {
+    const x = Math.min(first.x, last.x);
+    const y = Math.min(first.y, last.y);
+    const w = Math.abs(last.x - first.x);
+    const h = Math.abs(last.y - first.y);
+    return (
+      <rect
+        key={drw.id}
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={6}
+        fill={drw.filled ? `${drw.color}28` : 'none'}
+        stroke={drw.color}
+        strokeWidth={drw.width}
+        strokeDasharray={dash}
+      />
+    );
+  }
+
+  if (shape === 'line' || shape === 'arrow') {
+    const angle = Math.atan2(last.y - first.y, last.x - first.x);
+    const headLen = Math.max(12, drw.width * 4);
+    const h1 = {
+      x: last.x - headLen * Math.cos(angle - Math.PI / 6),
+      y: last.y - headLen * Math.sin(angle - Math.PI / 6)
+    };
+    const h2 = {
+      x: last.x - headLen * Math.cos(angle + Math.PI / 6),
+      y: last.y - headLen * Math.sin(angle + Math.PI / 6)
+    };
+    return (
+      <g key={drw.id}>
+        <line
+          x1={first.x}
+          y1={first.y}
+          x2={last.x}
+          y2={last.y}
+          stroke={drw.color}
+          strokeWidth={drw.width}
+          strokeLinecap="round"
+          strokeDasharray={dash}
+        />
+        {shape === 'arrow' && (
+          <polyline
+            fill="none"
+            stroke={drw.color}
+            strokeWidth={drw.width}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points={`${h1.x},${h1.y} ${last.x},${last.y} ${h2.x},${h2.y}`}
+          />
+        )}
+      </g>
+    );
+  }
+
+  return (
+    <polyline
+      key={drw.id}
+      fill="none"
+      stroke={drw.color}
+      strokeWidth={shape === 'brush' ? drw.width * 2.5 : drw.width}
+      strokeOpacity={shape === 'brush' ? 0.42 : 1}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeDasharray={dash}
+      points={pts.map((p) => `${p.x},${p.y}`).join(' ')}
+    />
+  );
+}
+
 export const CanvasViewport: React.FC = () => {
   const [appState, setAppState] = useAtom(appStateAtom);
   const workspace = useAtomValue(activeWorkspaceAtom);
   const floor = useAtomValue(activeFloorAtom);
   const [selectedIds, setSelectedIds] = useAtom(selectedNodeIdsAtom);
   const [toolMode, setToolMode] = useAtom(toolModeAtom);
+  const drawTool = useAtomValue(drawToolAtom);
   const drawColor = useAtomValue(drawColorAtom);
+  const drawWidth = useAtomValue(drawWidthAtom);
+  const drawDashed = useAtomValue(drawDashedAtom);
+  const drawFilled = useAtomValue(drawFilledAtom);
   const [connectingFrom, setConnectingFrom] = useAtom(connectingFromNodeIdAtom);
   const [, setConnectingPointer] = useAtom(connectingPointerAtom);
   const setTerminalModal = useSetAtom(newTerminalModalAtom);
@@ -50,9 +140,7 @@ export const CanvasViewport: React.FC = () => {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const inInput = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
-      if (e.code === 'Space' && !inInput) {
-        setSpacePressed(true);
-      }
+      if (e.code === 'Space' && !inInput) setSpacePressed(true);
       if (e.key === 'Escape') {
         setConnectingFrom(null);
         setToolMode('select');
@@ -182,7 +270,12 @@ export const CanvasViewport: React.FC = () => {
     }
 
     if (drawingDraft) {
-      setDrawingDraft((prev) => (prev ? [...prev, clientToWorld(e.clientX, e.clientY)] : null));
+      const pt = clientToWorld(e.clientX, e.clientY);
+      if (drawTool === 'line' || drawTool === 'arrow' || drawTool === 'rect') {
+        setDrawingDraft((prev) => (prev ? [prev[0], pt] : [pt]));
+      } else {
+        setDrawingDraft((prev) => (prev ? [...prev, pt] : [pt]));
+      }
       return;
     }
 
@@ -218,7 +311,37 @@ export const CanvasViewport: React.FC = () => {
     }
     if (drawingDraft) {
       if (drawingDraft.length >= 2) {
-        const stroke = { id: uid('drw'), color: drawColor, width: 3, points: drawingDraft };
+        let finalShape = drawTool;
+        let finalPoints = drawingDraft;
+        // Smart Draw: auto-snap nearly closed strokes to rectangle or straight strokes to line
+        if (drawTool === 'smart') {
+          const a = drawingDraft[0];
+          const b = drawingDraft[drawingDraft.length - 1];
+          const distEnds = Math.hypot(b.x - a.x, b.y - a.y);
+          if (distEnds < 36 && drawingDraft.length > 10) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const p of drawingDraft) {
+              minX = Math.min(minX, p.x);
+              minY = Math.min(minY, p.y);
+              maxX = Math.max(maxX, p.x);
+              maxY = Math.max(maxY, p.y);
+            }
+            finalShape = 'rect';
+            finalPoints = [{ x: minX, y: minY }, { x: maxX, y: maxY }];
+          } else {
+            finalShape = 'line';
+            finalPoints = [a, b];
+          }
+        }
+        const stroke: FreehandDrawing = {
+          id: uid('drw'),
+          shape: finalShape,
+          color: drawColor,
+          width: drawWidth,
+          dashed: drawDashed,
+          filled: drawFilled,
+          points: finalPoints
+        };
         setAppState((prev) =>
           updateActiveFloor(prev, (fl) => ({ ...fl, drawings: [...fl.drawings, stroke] }))
         );
@@ -266,13 +389,7 @@ export const CanvasViewport: React.FC = () => {
                 id: uid('node'),
                 zIndex: nextZ,
                 frame: { x, y, width: 240, height: 68 },
-                content: {
-                  kind: 'textBlock',
-                  name: 'Texto',
-                  text: '',
-                  fontSize: 32,
-                  color: '#f4f4f5'
-                }
+                content: { kind: 'textBlock', name: 'Texto', text: '', fontSize: 32, color: '#f4f4f5' }
               }
             ]
           };
@@ -289,7 +406,7 @@ export const CanvasViewport: React.FC = () => {
                 content: {
                   kind: 'stickyNote',
                   name: `Nota ${fl.nodes.length + 1}`,
-                  markdown: '# Nota\n\n',
+                  markdown: '',
                   color: 'amber',
                   locked: false,
                   preview: false
@@ -345,6 +462,19 @@ export const CanvasViewport: React.FC = () => {
         ? 'crosshair'
         : 'default';
 
+  const draftDrawing: FreehandDrawing | null =
+    drawingDraft && drawingDraft.length > 1
+      ? {
+          id: 'draft',
+          shape: drawTool,
+          color: drawColor,
+          width: drawWidth,
+          dashed: drawDashed,
+          filled: drawFilled,
+          points: drawingDraft
+        }
+      : null;
+
   return (
     <div
       ref={viewportRef}
@@ -363,28 +493,12 @@ export const CanvasViewport: React.FC = () => {
       <ConnectionsLayer />
 
       <div className="absolute" style={{ ...worldStyle, width: 0, height: 0, isolation: 'isolate' }}>
+        {(floor.bands ?? []).map((band) => (
+          <BandContainer key={band.id} band={band} nodes={floor.nodes} zoom={zoom} />
+        ))}
         <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" style={{ width: 1, height: 1 }}>
-          {floor.drawings.map((drw) => (
-            <polyline
-              key={drw.id}
-              fill="none"
-              stroke={drw.color}
-              strokeWidth={drw.width}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={drw.points.map((p) => `${p.x},${p.y}`).join(' ')}
-            />
-          ))}
-          {drawingDraft && drawingDraft.length > 1 && (
-            <polyline
-              fill="none"
-              stroke={drawColor}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={drawingDraft.map((p) => `${p.x},${p.y}`).join(' ')}
-            />
-          )}
+          {floor.drawings.map(renderDrawingElement)}
+          {draftDrawing && renderDrawingElement(draftDrawing)}
         </svg>
 
         {allPersistentTerminals.map(({ node, workspaceId, isVisible }) => (
@@ -401,22 +515,12 @@ export const CanvasViewport: React.FC = () => {
         {floor.nodes.map((node) => {
           if (node.content.kind === 'textBlock') {
             return (
-              <TextBlockNode
-                key={node.id}
-                node={node}
-                zoom={zoom}
-                isSelected={selectedIds.has(node.id)}
-              />
+              <TextBlockNode key={node.id} node={node} zoom={zoom} isSelected={selectedIds.has(node.id)} />
             );
           }
           if (node.content.kind === 'stickyNote') {
             return (
-              <StickyNoteNode
-                key={node.id}
-                node={node}
-                zoom={zoom}
-                isSelected={selectedIds.has(node.id)}
-              />
+              <StickyNoteNode key={node.id} node={node} zoom={zoom} isSelected={selectedIds.has(node.id)} />
             );
           }
           if (node.content.kind === 'portal') {

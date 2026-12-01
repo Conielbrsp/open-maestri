@@ -3,7 +3,39 @@ export type ConnectionStyle = 'rope' | 'circuit';
 export type FloorStatusState = 'idle' | 'working' | 'blocked' | 'review' | 'done';
 export type NodeKind = 'terminal' | 'stickyNote' | 'portal' | 'textBlock';
 export type ToolMode = 'select' | 'connect' | 'draw';
+export type DrawToolKind = 'pen' | 'brush' | 'smart' | 'arrow' | 'line' | 'rect';
 export type TerminalPreset = 'shell' | 'claude' | 'codex' | 'antigravity' | 'opencode' | 'gemini';
+export type TerminalActivityState = 'idle' | 'busy' | 'settled';
+
+export interface DaemonStatus {
+  connected: boolean;
+  mode: 'rust-daemon' | 'http-fallback';
+  pipePath?: string;
+  endpoint?: string;
+  pid?: number;
+  error?: string;
+}
+
+export interface RuntimeDefaults {
+  homeDir: string;
+  defaultShell: string;
+  cliPath: string;
+  ipcPort: number;
+  pipePath?: string;
+  daemonMode?: 'rust-daemon' | 'http-fallback';
+}
+
+export interface ExternalCliActionEvent {
+  type:
+    | 'ask'
+    | 'noteWrite'
+    | 'noteCreate'
+    | 'portalNavigate'
+    | 'floorStatus'
+    | 'bandCreate'
+    | 'asksInFlight';
+  payload: Record<string, unknown>;
+}
 
 export interface Point {
   x: number;
@@ -41,6 +73,12 @@ export interface TerminalContent {
   chatHistory: ChatMessage[];
 }
 
+export interface StickyNotePage {
+  id: string;
+  title: string;
+  markdown: string;
+}
+
 export interface StickyNoteContent {
   kind: 'stickyNote';
   name: string;
@@ -48,6 +86,10 @@ export interface StickyNoteContent {
   color: 'amber' | 'blue' | 'emerald' | 'rose' | 'violet' | 'slate';
   locked: boolean;
   preview: boolean;
+  fontSize?: number;
+  fontFamily?: 'mono' | 'sans';
+  pages?: StickyNotePage[];
+  activePageIndex?: number;
 }
 
 export interface PortalContent {
@@ -81,6 +123,18 @@ export interface CanvasNode {
   content: CanvasNodeContent;
 }
 
+export interface Band {
+  id: string;
+  title: string;
+  color: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  memberNodeIds: string[];
+  collapsed?: boolean;
+}
+
 export interface RopeConnection {
   id: string;
   fromNodeId: string;
@@ -89,8 +143,11 @@ export interface RopeConnection {
 
 export interface FreehandDrawing {
   id: string;
+  shape?: DrawToolKind;
   color: string;
   width: number;
+  dashed?: boolean;
+  filled?: boolean;
   points: Point[];
 }
 
@@ -110,6 +167,7 @@ export interface Floor {
   statusState: FloorStatusState;
   statusText: string;
   nodes: CanvasNode[];
+  bands?: Band[];
   connections: RopeConnection[];
   drawings: FreehandDrawing[];
   camera: { x: number; y: number; zoom: number };
@@ -119,6 +177,7 @@ export interface Workspace {
   id: string;
   name: string;
   rootDir: string;
+  color?: string;
   activeFloorId: string;
   floors: Floor[];
 }
@@ -146,7 +205,7 @@ export interface OpenMaestriBridge {
   state: {
     load(): Promise<AppPersistedState | null>;
     save(state: AppPersistedState): Promise<void>;
-    getDefaults(): Promise<{ homeDir: string; defaultShell: string; cliPath: string; ipcPort: number }>;
+    getDefaults(): Promise<RuntimeDefaults>;
   };
   pty: {
     spawn(opts: {
@@ -161,8 +220,16 @@ export interface OpenMaestriBridge {
     resize(terminalId: string, cols: number, rows: number): void;
     kill(terminalId: string): Promise<void>;
     getBuffer(terminalId: string): Promise<string>;
+    getScrollback?(terminalId: string): Promise<string>;
     onData(listener: (payload: { terminalId: string; data: string }) => void): () => void;
     onExit(listener: (payload: { terminalId: string; code: number }) => void): () => void;
+    onActivity?(
+      listener: (payload: { terminalId: string; activity: TerminalActivityState; hash?: number }) => void
+    ): () => void;
+  };
+  daemon?: {
+    getStatus(): Promise<DaemonStatus>;
+    onStatus(listener: (status: DaemonStatus) => void): () => void;
   };
   floor: {
     createGitWorktree(opts: { rootDir: string; branchName: string; floorSlug: string }): Promise<{
@@ -172,12 +239,10 @@ export interface OpenMaestriBridge {
     }>;
   };
   cli: {
-    onExternalAction(
-      listener: (event: {
-        type: 'ask' | 'noteWrite' | 'noteCreate' | 'portalNavigate' | 'floorStatus';
-        payload: Record<string, unknown>;
-      }) => void
-    ): () => void;
+    onExternalAction(listener: (event: ExternalCliActionEvent) => void): () => void;
+  };
+  shell?: {
+    openExternal(url: string): Promise<void>;
   };
   dialog: {
     pickDirectory(): Promise<string | null>;

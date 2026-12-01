@@ -20,6 +20,7 @@ interface Props {
   headerLeft: React.ReactNode;
   headerRight?: React.ReactNode;
   contextualToolbar?: React.ReactNode;
+  hideFloatingToolbar?: boolean;
   surfaceStyle?: React.CSSProperties;
   headerStyle?: React.CSSProperties;
   children: React.ReactNode;
@@ -32,6 +33,7 @@ export const NodeShell: React.FC<Props> = ({
   headerLeft,
   headerRight,
   contextualToolbar,
+  hideFloatingToolbar,
   surfaceStyle,
   headerStyle,
   children
@@ -230,7 +232,7 @@ export const NodeShell: React.FC<Props> = ({
     );
   };
 
-  const showContextual = isSelected && selectedIds.size === 1;
+  const showContextual = !hideFloatingToolbar && node.content.kind !== 'terminal' && isSelected && selectedIds.size === 1;
 
   return (
     <div
