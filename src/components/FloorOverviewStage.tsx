@@ -1,6 +1,6 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { GitBranch, Globe, Layers, Plus, Shield, StickyNote, Terminal } from 'lucide-react';
+import { FileText, Folder, Globe, Layers, Plus, Shield, StickyNote, Terminal } from 'lucide-react';
 import {
   activeFloorAtom,
   activeWorkspaceAtom,
@@ -18,18 +18,41 @@ export const FloorOverviewStage: React.FC = () => {
   const defaults = useAtomValue(defaultsAtom);
   const setAppState = useSetAtom(appStateAtom);
 
+  // focusedIndex is 0 = Térreo (bottom), 1 = floor 2, 2 = floor 3, etc.
+  const [focusedIndex, setFocusedIndex] = useState(0);
+  const wheelLockRef = useRef(0);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open || !workspace) return;
+    const idx = workspace.floors.findIndex((f) => f.id === activeFloor?.id);
+    setFocusedIndex(idx >= 0 ? idx : 0);
+  }, [open, workspace, activeFloor?.id]);
+
+  // Keyboard navigation (ArrowUp / ArrowDown / Enter / Escape)
+  useEffect(() => {
+    if (!open || !workspace) return;
+    const maxIdx = workspace.floors.length - 1;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setFocusedIndex((i) => Math.min(maxIdx, i + 1));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setFocusedIndex((i) => Math.max(0, i - 1));
+      } else if (e.key === 'Enter') {
+        const target = workspace.floors[focusedIndex];
+        if (target) enterFloor(target.id);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, setOpen]);
+  }, [open, workspace, focusedIndex, setOpen]);
 
   if (!open || !workspace) return null;
 
-  const selectFloor = (floorId: string) => {
+  const enterFloor = (floorId: string) => {
     setAppState((prev) => ({
       ...prev,
       workspaces: prev.workspaces.map((ws) =>
@@ -39,10 +62,28 @@ export const FloorOverviewStage: React.FC = () => {
     setOpen(false);
   };
 
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const now = performance.now();
+    if (now - wheelLockRef.current < 180) return;
+    if (Math.abs(e.deltaY) < 6) return;
+    wheelLockRef.current = now;
+
+    const maxIdx = workspace.floors.length - 1;
+    if (e.deltaY < 0) {
+      // Scroll UP -> go up a floor
+      setFocusedIndex((i) => Math.min(maxIdx, i + 1));
+    } else {
+      // Scroll DOWN -> go down a floor
+      setFocusedIndex((i) => Math.max(0, i - 1));
+    }
+  };
+
   const createNewFloor = async () => {
     const idx = workspace.floors.length;
-    const name = `Andar ${idx}`;
-    const slug = `andar-${idx}-${Date.now().toString(36)}`;
+    const name = `${idx + 1}`;
+    const slug = `andar-${idx + 1}-${Date.now().toString(36)}`;
     const branch = `feat/${slug}`;
     let cwd = workspace.rootDir || defaults.homeDir;
 
@@ -72,30 +113,42 @@ export const FloorOverviewStage: React.FC = () => {
     setAppState((prev) => ({
       ...prev,
       workspaces: prev.workspaces.map((ws) =>
-        ws.id === workspace.id
-          ? { ...ws, activeFloorId: flId, floors: [...ws.floors, newFloor] }
-          : ws
+        ws.id === workspace.id ? { ...ws, floors: [...ws.floors, newFloor] } : ws
       )
     }));
+    setFocusedIndex(workspace.floors.length);
   };
 
-  // Display top floors above ground floor in 3D stack
-  const floorsTopDown = [...workspace.floors].reverse();
+  const floors = workspace.floors;
+  const floorsTopDown = [...floors].map((fl, origIdx) => ({ fl, origIdx })).reverse();
 
   return (
     <div
+      onWheel={handleWheel}
       onClick={() => setOpen(false)}
-      className="fixed inset-0 z-40 flex items-center justify-center overflow-hidden"
-      style={{ background: 'rgba(10, 10, 12, 0.94)' }}
+      className="absolute inset-0 z-30 flex items-center justify-center overflow-hidden"
+      style={{
+        background: 'radial-gradient(circle at 50% 55%, rgba(20, 20, 24, 0.92) 0%, rgba(10, 10, 12, 0.98) 75%)'
+      }}
     >
-      {/* 3D Perspective Stage */}
+      {/* 3D Perspective Elevator Stage */}
       <div
-        className="relative flex flex-col items-center justify-center gap-6"
-        style={{ perspective: '1400px' }}
+        className="relative flex h-full w-full items-center justify-center"
+        style={{ perspective: '1300px', perspectiveOrigin: '50% 42%' }}
       >
-        {floorsTopDown.map((fl) => {
-          const isCurrent = fl.id === activeFloor?.id;
-          // Normalize node positions into the miniature 3D slab
+        {floors.map((fl, idx) => {
+          // delta > 0 means this floor is ABOVE the focused floor; delta < 0 means BELOW
+          const delta = idx - focusedIndex;
+          const isFocused = delta === 0;
+          const absD = Math.abs(delta);
+
+          // Overlapping stacked architectural planes
+          const translateY = -delta * 108 + 50;
+          const translateZ = -absD * 95;
+          const scale = Math.max(0.74, 1 - absD * 0.065);
+          const opacity = isFocused ? 1 : Math.max(0.14, 0.42 - (absD - 1) * 0.14);
+
+          // Normalize node bounds onto the 3D slab
           let minX = 0;
           let minY = 0;
           let maxX = 1280;
@@ -106,66 +159,111 @@ export const FloorOverviewStage: React.FC = () => {
             maxX = Math.max(maxX, n.frame.x + n.frame.width + 60);
             maxY = Math.max(maxY, n.frame.y + n.frame.height + 60);
           }
-          const slabW = 720;
-          const slabH = 420;
-          const scale = Math.min(slabW / Math.max(1, maxX - minX), slabH / Math.max(1, maxY - minY));
+          const slabW = 860;
+          const slabH = 500;
+          const nodeScale = Math.min(slabW / Math.max(1, maxX - minX), slabH / Math.max(1, maxY - minY));
+          const nodeMap = new Map(fl.nodes.map((n) => [n.id, n]));
 
           return (
             <div
               key={fl.id}
               onClick={(e) => {
                 e.stopPropagation();
-                selectFloor(fl.id);
+                if (isFocused) enterFloor(fl.id);
+                else setFocusedIndex(idx);
               }}
-              className="group relative cursor-pointer transition-all duration-300 hover:scale-[1.02]"
+              className="absolute cursor-pointer"
               style={{
                 width: slabW,
                 height: slabH,
-                transform: 'rotateX(54deg)',
+                opacity,
+                zIndex: isFocused ? 30 : 20 - absD,
+                transform: `translateY(${translateY}px) translateZ(${translateZ}px) rotateX(55deg) scale(${scale})`,
                 transformStyle: 'preserve-3d',
-                borderRadius: 14,
-                backgroundColor: '#1d1d20',
+                transition: 'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 280ms ease',
+                borderRadius: 12,
+                backgroundColor: isFocused ? '#1c1c1f' : '#19191c',
                 backgroundImage:
                   'linear-gradient(to right, rgba(255,255,255,0.055) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.055) 1px, transparent 1px)',
                 backgroundSize: '20px 20px',
-                boxShadow: isCurrent
-                  ? '0 30px 70px rgba(0,0,0,0.75), 0 0 0 1.5px rgba(10,132,255,0.75)'
-                  : '0 26px 60px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.1)'
+                boxShadow: isFocused
+                  ? '0 36px 90px rgba(0,0,0,0.85), 0 0 0 1px rgba(255,255,255,0.14)'
+                  : '0 24px 60px rgba(0,0,0,0.65), 0 0 0 0.5px rgba(255,255,255,0.08)'
               }}
             >
-              {/* Miniature Node Cards on the 3D Floor Plane */}
+              {/* Subtle Floor Number Watermark */}
+              <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 font-mono text-[10px] tracking-widest text-zinc-500 uppercase">
+                {fl.name}
+              </div>
+
+              {/* Dashed Ropes on the 3D Plane */}
+              <svg className="pointer-events-none absolute inset-0 h-full w-full">
+                {fl.connections.map((c) => {
+                  const a = nodeMap.get(c.fromNodeId);
+                  const b = nodeMap.get(c.toNodeId);
+                  if (!a || !b) return null;
+                  const x1 = (a.frame.x + a.frame.width / 2 - minX) * nodeScale;
+                  const y1 = (a.frame.y + a.frame.height / 2 - minY) * nodeScale;
+                  const x2 = (b.frame.x + b.frame.width / 2 - minX) * nodeScale;
+                  const y2 = (b.frame.y + b.frame.height / 2 - minY) * nodeScale;
+                  const midX = (x1 + x2) / 2;
+                  const midY = Math.max(y1, y2) + 45;
+                  return (
+                    <path
+                      key={c.id}
+                      d={`M ${x1} ${y1} Q ${midX} ${midY} ${x2} ${y2}`}
+                      fill="none"
+                      stroke="rgba(228, 228, 231, 0.4)"
+                      strokeWidth={1.4}
+                      strokeDasharray="5 4"
+                    />
+                  );
+                })}
+              </svg>
+
+              {/* Miniature Node Cards */}
               {fl.nodes.map((n) => {
-                const bg =
-                  n.content.kind === 'stickyNote'
-                    ? '#FFE27A'
-                    : n.content.kind === 'textBlock'
-                      ? 'transparent'
-                      : '#2a2a2f';
+                const isNote = n.content.kind === 'stickyNote';
+                const isText = n.content.kind === 'textBlock';
+                const isTerm = n.content.kind === 'terminal';
                 return (
                   <div
                     key={n.id}
-                    className="absolute flex flex-col overflow-hidden rounded-md border border-white/12 px-2 py-1 text-[10px] shadow-md"
+                    className="absolute flex flex-col overflow-hidden rounded-lg border border-white/12 px-2.5 py-1.5 text-[10px] shadow-xl"
                     style={{
-                      left: (n.frame.x - minX) * scale,
-                      top: (n.frame.y - minY) * scale,
-                      width: Math.max(48, n.frame.width * scale),
-                      height: Math.max(32, n.frame.height * scale),
-                      backgroundColor: bg,
-                      color: n.content.kind === 'stickyNote' ? '#2c2510' : '#d4d4d8'
+                      left: (n.frame.x - minX) * nodeScale,
+                      top: (n.frame.y - minY) * nodeScale,
+                      width: Math.max(54, n.frame.width * nodeScale),
+                      height: Math.max(36, n.frame.height * nodeScale),
+                      backgroundColor: isNote ? '#EFE5A8' : isText ? 'transparent' : isTerm ? '#141418' : '#242429',
+                      color: isNote ? '#2c2510' : '#e4e4e7'
                     }}
                   >
-                    <div className="flex items-center gap-1 truncate font-medium opacity-85">
-                      {n.content.kind === 'terminal' && <Terminal className="h-2.5 w-2.5 shrink-0" />}
-                      {n.content.kind === 'portal' && <Globe className="h-2.5 w-2.5 shrink-0" />}
+                    <div className="flex items-center gap-1 truncate font-semibold opacity-90">
+                      {n.content.kind === 'terminal' && <Terminal className="h-2.5 w-2.5 shrink-0 text-blue-400" />}
+                      {n.content.kind === 'portal' && <Globe className="h-2.5 w-2.5 shrink-0 text-sky-400" />}
                       {n.content.kind === 'stickyNote' && <StickyNote className="h-2.5 w-2.5 shrink-0" />}
+                      {n.content.kind === 'fileTree' && <Folder className="h-2.5 w-2.5 shrink-0 text-amber-400" />}
+                      {n.content.kind === 'file' && <FileText className="h-2.5 w-2.5 shrink-0" />}
                       <span className="truncate">{n.content.name}</span>
                     </div>
+                    {isNote && n.content.kind === 'stickyNote' && (
+                      <div className="mt-1 line-clamp-4 font-mono text-[8.5px] leading-tight opacity-75">
+                        {n.content.markdown}
+                      </div>
+                    )}
+                    {isTerm && (
+                      <div className="mt-1 space-y-0.5 font-mono text-[8px] opacity-65">
+                        <div className="text-emerald-400">$ {n.content.kind === 'terminal' ? n.content.command || 'shell' : ''}</div>
+                        <div className="truncate text-zinc-400">{n.content.kind === 'terminal' ? n.content.role : ''}</div>
+                      </div>
+                    )}
                   </div>
                 );
               })}
 
               {fl.nodes.length === 0 && (
-                <div className="flex h-full items-center justify-center text-sm text-zinc-500">
+                <div className="flex h-full items-center justify-center text-xs text-zinc-600">
                   Andar vazio — clique para entrar
                 </div>
               )}
@@ -174,38 +272,41 @@ export const FloorOverviewStage: React.FC = () => {
         })}
       </div>
 
-      {/* Bottom-Right Floating Floor Stack Pills (+ Novo Andar & Térreo) */}
+      {/* Bottom-Right Floating Floor Stack Pills (+ Novo Andar, 3, 2, Térreo) */}
       <div
         onClick={(e) => e.stopPropagation()}
-        className="fixed right-6 bottom-16 z-50 flex flex-col items-end gap-2"
+        className="absolute right-6 bottom-16 z-40 flex flex-col items-end gap-1.5"
       >
         <button
           type="button"
           onClick={createNewFloor}
-          className="flex items-center gap-1.5 rounded-full border border-dashed border-[#0a84ff]/70 bg-[#0a84ff]/10 px-4 py-1.5 text-xs font-medium text-[#3b9eff] transition hover:bg-[#0a84ff]/20"
+          className="flex items-center gap-1.5 rounded-full border border-dashed border-[#0a84ff]/75 bg-[#0a84ff]/10 px-3.5 py-1 text-[11.5px] font-medium text-[#3b9eff] transition hover:bg-[#0a84ff]/20"
         >
           <Plus className="h-3.5 w-3.5" /> Novo Andar
         </button>
 
-        {floorsTopDown.map((fl, idx) => {
-          const isCurrent = fl.id === activeFloor?.id;
-          const isGround = idx === floorsTopDown.length - 1;
+        {floorsTopDown.map(({ fl, origIdx }) => {
+          const isFocused = origIdx === focusedIndex;
+          const isGround = origIdx === 0;
           return (
             <button
               key={fl.id}
               type="button"
-              onClick={() => selectFloor(fl.id)}
-              className={`flex items-center gap-2 rounded-full px-4 py-1.5 text-xs font-semibold shadow-lg transition ${
-                isCurrent
-                  ? 'bg-[#0a84ff] text-white'
-                  : 'bg-[#26262a] text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+              onClick={() => {
+                if (isFocused) enterFloor(fl.id);
+                else setFocusedIndex(origIdx);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold shadow-lg transition ${
+                isFocused
+                  ? 'bg-[#0a84ff] px-3.5 py-1 text-white'
+                  : isGround
+                    ? 'bg-[#26262a] px-3.5 py-1 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+                    : 'h-7 min-w-[28px] bg-[#26262a] px-2.5 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
               }`}
             >
-              {isGround ? <Shield className="h-3.5 w-3.5" /> : <Layers className="h-3.5 w-3.5" />}
+              {isGround && <Shield className="h-3 w-3" />}
+              {!isGround && isFocused && <Layers className="h-3 w-3" />}
               <span>{fl.name}</span>
-              <span className="flex items-center gap-0.5 text-[10px] opacity-75">
-                <GitBranch className="h-2.5 w-2.5" /> {fl.branch}
-              </span>
             </button>
           );
         })}

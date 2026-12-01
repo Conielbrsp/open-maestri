@@ -395,7 +395,7 @@ export const App: React.FC = () => {
         <CanvasViewport />
 
         {/* Bottom-Left Floating Floor Pill */}
-        {floor && (
+        {floor && !floorOverviewOpen && (
           <button
             type="button"
             onClick={() => setFloorOverviewOpen((v) => !v)}
@@ -411,20 +411,23 @@ export const App: React.FC = () => {
         )}
 
         {/* Bottom-Center Floating Composer */}
-        <AgentPromptComposer />
+        {!floorOverviewOpen && <AgentPromptComposer />}
 
         {/* Bottom-Right Minimap + Round Controls & Zoom Pill */}
-        <Minimap />
+        {!floorOverviewOpen && <Minimap />}
         <div className="pointer-events-auto absolute right-4 bottom-4 z-50 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => setFloorOverviewOpen((v) => !v)}
-            title="Visão 3D de Andares"
-            className={`glass-pill flex h-8 w-8 items-center justify-center rounded-full transition ${
-              floorOverviewOpen ? 'text-[#0a84ff] ring-1 ring-[#0a84ff]' : 'text-[var(--muted)] hover:text-[var(--foreground)]'
+            title="Visão 3D de Andares (use o scroll do mouse para navegar)"
+            className={`glass-pill flex h-8 items-center justify-center gap-1.5 rounded-full transition ${
+              floorOverviewOpen
+                ? 'px-3 text-xs font-medium text-[#3b9eff] ring-1 ring-[#0a84ff]/70'
+                : 'w-8 text-[var(--muted)] hover:text-[var(--foreground)]'
             }`}
           >
             <Layers className="h-4 w-4" />
+            {floorOverviewOpen && <span>Andares</span>}
           </button>
           <button
             type="button"
@@ -472,6 +475,9 @@ export const App: React.FC = () => {
           </div>
         </div>
 
+        {/* 3D Floor Overview inside <main> so Sidebar & top chrome remain visible */}
+        <FloorOverviewStage />
+
         {toast && (
           <div className="glass-pill pointer-events-none fixed top-24 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-1.5 text-xs font-medium text-white">
             {toast}
@@ -479,7 +485,6 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <FloorOverviewStage />
       <NewTerminalModal />
       <NodeContextMenu />
       <CommandPalette commands={paletteCommands} />
