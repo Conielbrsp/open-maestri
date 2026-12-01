@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useAtom, useAtomValue, useSetAtom } from 'jotai';
-import { FileText, Folder, Globe, Layers, Plus, Shield, StickyNote, Terminal, Trash2 } from 'lucide-react';
+import { FileText, Folder, Globe, Layers, Pencil, Plus, Shield, StickyNote, Terminal, Trash2 } from 'lucide-react';
 import {
   activeFloorAtom,
   activeWorkspaceAtom,
@@ -20,17 +20,20 @@ export const FloorOverviewStage: React.FC = () => {
 
   // focusedIndex is 0 = Térreo (bottom), 1 = floor 2, 2 = floor 3, etc.
   const [focusedIndex, setFocusedIndex] = useState(0);
+  const [editingFloorId, setEditingFloorId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
   const wheelLockRef = useRef(0);
 
   useEffect(() => {
     if (!open || !workspace) return;
     const idx = workspace.floors.findIndex((f) => f.id === activeFloor?.id);
     setFocusedIndex(idx >= 0 ? idx : 0);
+    setEditingFloorId(null);
   }, [open, workspace, activeFloor?.id]);
 
-  // Keyboard navigation (ArrowUp / ArrowDown / Enter / Escape)
+  // Keyboard navigation (ArrowUp / ArrowDown / Enter / Escape / F2 / Delete)
   useEffect(() => {
-    if (!open || !workspace) return;
+    if (!open || !workspace || editingFloorId) return;
     const maxIdx = workspace.floors.length - 1;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -44,6 +47,13 @@ export const FloorOverviewStage: React.FC = () => {
       } else if (e.key === 'Enter') {
         const target = workspace.floors[focusedIndex];
         if (target) enterFloor(target.id);
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        const target = workspace.floors[focusedIndex];
+        if (target) {
+          setEditingFloorId(target.id);
+          setEditingName(target.name);
+        }
       } else if ((e.key === 'Delete' || e.key === 'Backspace') && focusedIndex > 0) {
         const target = workspace.floors[focusedIndex];
         if (target) deleteFloor(target);
@@ -51,9 +61,29 @@ export const FloorOverviewStage: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, workspace, focusedIndex, setOpen]);
+  }, [open, workspace, focusedIndex, editingFloorId, setOpen]);
 
   if (!open || !workspace) return null;
+
+  const startRenameFloor = (fl: Floor) => {
+    setEditingFloorId(fl.id);
+    setEditingName(fl.name);
+  };
+
+  const commitRenameFloor = (floorId: string) => {
+    const trimmed = editingName.trim();
+    if (trimmed) {
+      setAppState((prev) => ({
+        ...prev,
+        workspaces: prev.workspaces.map((ws) =>
+          ws.id === workspace.id
+            ? { ...ws, floors: ws.floors.map((f) => (f.id === floorId ? { ...f, name: trimmed } : f)) }
+            : ws
+        )
+      }));
+    }
+    setEditingFloorId(null);
+  };
 
   const enterFloor = (floorId: string) => {
     setAppState((prev) => ({
@@ -308,36 +338,75 @@ export const FloorOverviewStage: React.FC = () => {
         {floorsTopDown.map(({ fl, origIdx }) => {
           const isFocused = origIdx === focusedIndex;
           const isGround = origIdx === 0;
+          const isEditing = editingFloorId === fl.id;
           return (
             <div key={fl.id} className="group flex items-center gap-1.5">
-              {!isGround && (
+              {!isEditing && (
+                <>
+                  {!isGround && (
+                    <button
+                      type="button"
+                      onClick={() => deleteFloor(fl)}
+                      title={`Excluir andar ${fl.name}`}
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-[#26262a] text-zinc-400 opacity-0 ring-1 ring-white/10 transition group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => startRenameFloor(fl)}
+                    title={`Renomear andar ${fl.name}`}
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-[#26262a] text-zinc-400 opacity-0 ring-1 ring-white/10 transition group-hover:opacity-100 hover:bg-white/15 hover:text-white"
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
+                </>
+              )}
+              {isEditing ? (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex items-center gap-1.5 rounded-full bg-[#26262a] px-3 py-1 ring-1 ring-[#0a84ff]"
+                >
+                  {isGround && <Shield className="h-3 w-3 text-[#3b9eff]" />}
+                  <input
+                    autoFocus
+                    value={editingName}
+                    onChange={(e) => setEditingName(e.target.value)}
+                    onFocus={(e) => e.currentTarget.select()}
+                    onBlur={() => commitRenameFloor(fl.id)}
+                    onKeyDown={(e) => {
+                      e.stopPropagation();
+                      if (e.key === 'Enter') commitRenameFloor(fl.id);
+                      if (e.key === 'Escape') setEditingFloorId(null);
+                    }}
+                    className="w-24 bg-transparent text-xs font-semibold text-white outline-none"
+                  />
+                </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => deleteFloor(fl)}
-                  title={`Excluir andar ${fl.name}`}
-                  className="flex h-6 w-6 items-center justify-center rounded-full bg-[#26262a] text-zinc-400 opacity-0 ring-1 ring-white/10 transition group-hover:opacity-100 hover:bg-rose-500/20 hover:text-rose-400"
+                  onClick={() => {
+                    if (isFocused) enterFloor(fl.id);
+                    else setFocusedIndex(origIdx);
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    startRenameFloor(fl);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold shadow-lg transition ${
+                    isFocused
+                      ? 'bg-[#0a84ff] px-3.5 py-1 text-white'
+                      : isGround
+                        ? 'bg-[#26262a] px-3.5 py-1 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+                        : 'h-7 min-w-[28px] bg-[#26262a] px-2.5 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
+                  }`}
                 >
-                  <Trash2 className="h-3 w-3" />
+                  {isGround && <Shield className="h-3 w-3" />}
+                  {!isGround && isFocused && <Layers className="h-3 w-3" />}
+                  <span>{fl.name}</span>
                 </button>
               )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (isFocused) enterFloor(fl.id);
-                  else setFocusedIndex(origIdx);
-                }}
-                className={`flex items-center justify-center gap-1.5 rounded-full text-xs font-semibold shadow-lg transition ${
-                  isFocused
-                    ? 'bg-[#0a84ff] px-3.5 py-1 text-white'
-                    : isGround
-                      ? 'bg-[#26262a] px-3.5 py-1 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
-                      : 'h-7 min-w-[28px] bg-[#26262a] px-2.5 text-zinc-200 ring-1 ring-white/12 hover:bg-[#323237]'
-                }`}
-              >
-                {isGround && <Shield className="h-3 w-3" />}
-                {!isGround && isFocused && <Layers className="h-3 w-3" />}
-                <span>{fl.name}</span>
-              </button>
             </div>
           );
         })}
