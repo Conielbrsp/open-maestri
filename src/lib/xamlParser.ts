@@ -47,8 +47,11 @@ export interface FlowchartGraphNode {
   refName?: string;
   kind: 'step' | 'decision' | 'switch' | 'state' | 'finalState';
   displayName: string;
+  annotation?: string;
   condition?: string;
   expression?: string;
+  hasEntry?: boolean;
+  hasExit?: boolean;
   x: number;
   y: number;
   activity?: XamlActivityNode;
@@ -573,6 +576,9 @@ export function parseUiPathXaml(xmlText: string, fallbackName = 'Workflow.xaml')
           refName: existingRef,
           kind: isFinal ? 'finalState' : 'state',
           displayName: activity.displayName,
+          annotation: activity.annotation,
+          hasEntry: activity.slots.some((s) => s.kind === 'entry' && s.nodes.length > 0),
+          hasExit: activity.slots.some((s) => s.kind === 'exit' && s.nodes.length > 0),
           x: pt?.x ?? 0,
           y: pt?.y ?? 0,
           activity
@@ -774,6 +780,16 @@ export function parseUiPathXaml(xmlText: string, fallbackName = 'Workflow.xaml')
             const bodyNodes: XamlActivityNode[] = [];
             for (const sub of Array.from(ch.children)) {
               if (localName(sub) === 'ActivityAction' || localName(sub) === 'ActivityFunc') {
+                // Capture DelegateInArgument Name (e.g. "Row", "Sheet", "currentItem") for ForEach / ForEachRow
+                for (const argContainer of Array.from(sub.children)) {
+                  if (localName(argContainer).endsWith('.Argument')) {
+                    const deg = Array.from(argContainer.children)[0];
+                    const itemName = deg ? getAttrByLocalName(deg, 'Name') : undefined;
+                    if (itemName) {
+                      properties.push({ name: 'ItemName', value: itemName });
+                    }
+                  }
+                }
                 for (const inner of Array.from(sub.children).filter(isActivityElement)) {
                   bodyNodes.push(parseActivity(inner));
                 }
