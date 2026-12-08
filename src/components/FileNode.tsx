@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
+import { useSetAtom } from 'jotai';
 import { ExternalLink, FileCode2, FileText, FolderOpen, Workflow } from 'lucide-react';
+import { appStateAtom, uid, updateActiveFloor } from '../store/canvasStore';
 import type { CanvasNode, FileNodeContent } from '../types';
 import { NodeShell } from './NodeShell';
 import { XamlWorkflowView } from './XamlWorkflowView';
@@ -24,7 +26,55 @@ interface Props {
 
 export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
   const content = node.content as FileNodeContent;
+  const setAppState = useSetAtom(appStateAtom);
   const [preview, setPreview] = useState<string | null>(null);
+
+  const openRelatedXaml = (resolvedPath: string, displayName: string) => {
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => {
+        // Focus existing node if already open on this floor
+        const existing = fl.nodes.find(
+          (n) => n.content.kind === 'file' && n.content.filePath.toLowerCase() === resolvedPath.toLowerCase()
+        );
+        if (existing) {
+          const maxZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0);
+          return {
+            ...fl,
+            nodes: fl.nodes.map((n) => (n.id === existing.id ? { ...n, zIndex: maxZ + 1 } : n))
+          };
+        }
+        const maxZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0);
+        const newId = uid('node');
+        return {
+          ...fl,
+          nodes: [
+            ...fl.nodes,
+            {
+              id: newId,
+              zIndex: maxZ + 1,
+              frame: {
+                x: node.frame.x + node.frame.width + 48,
+                y: node.frame.y,
+                width: 760,
+                height: 600
+              },
+              content: {
+                kind: 'file',
+                name: displayName,
+                filePath: resolvedPath,
+                ext: '.xaml',
+                size: 0
+              }
+            }
+          ],
+          connections: [
+            ...fl.connections,
+            { id: uid('conn'), fromNodeId: node.id, toNodeId: newId }
+          ]
+        };
+      })
+    );
+  };
 
   const isXaml = content.ext.toLowerCase() === '.xaml';
   const isText = TEXT_EXTS.has(content.ext.toLowerCase());
@@ -84,7 +134,12 @@ export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
     >
       {preview !== null ? (
         isXaml ? (
-          <XamlWorkflowView xmlText={preview} fileName={content.name} />
+          <XamlWorkflowView
+            xmlText={preview}
+            fileName={content.name}
+            filePath={content.filePath}
+            onOpenRelatedXaml={openRelatedXaml}
+          />
         ) : (
           <pre className="h-full w-full overflow-auto bg-[#16161a] p-3 font-mono text-[11.5px] leading-relaxed text-zinc-200 select-text">
             {preview}

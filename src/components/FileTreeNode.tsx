@@ -310,7 +310,14 @@ export const FileTreeNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
             </div>
             {selectedFile.name.toLowerCase().endsWith('.xaml') ? (
               <div className="min-h-0 flex-1 overflow-hidden">
-                <XamlWorkflowView xmlText={selectedFile.text} fileName={selectedFile.name} />
+                <XamlWorkflowView
+                  xmlText={selectedFile.text}
+                  fileName={selectedFile.name}
+                  filePath={selectedFile.path}
+                  onOpenRelatedXaml={(resolvedPath, displayName) =>
+                    spawnFileOnCanvas(displayName, resolvedPath)
+                  }
+                />
               </div>
             ) : (
               <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-200 select-text">
