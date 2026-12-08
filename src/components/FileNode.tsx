@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { ExternalLink, FileCode2, FileText, FolderOpen } from 'lucide-react';
+import { ExternalLink, FileCode2, FileText, FolderOpen, Workflow } from 'lucide-react';
 import type { CanvasNode, FileNodeContent } from '../types';
 import { NodeShell } from './NodeShell';
+import { XamlWorkflowView } from './XamlWorkflowView';
 
 const TEXT_EXTS = new Set([
   '.txt', '.md', '.json', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs',
-  '.py', '.rs', '.go', '.css', '.html', '.yml', '.yaml', '.toml', '.env', '.sh', '.ps1', '.sql'
+  '.py', '.rs', '.go', '.css', '.html', '.yml', '.yaml', '.toml', '.env', '.sh', '.ps1', '.sql',
+  '.xaml', '.xml'
 ]);
 
 function formatBytes(bytes: number): string {
@@ -24,8 +26,11 @@ export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
   const content = node.content as FileNodeContent;
   const [preview, setPreview] = useState<string | null>(null);
 
+  const isXaml = content.ext.toLowerCase() === '.xaml';
+  const isText = TEXT_EXTS.has(content.ext.toLowerCase());
+
   useEffect(() => {
-    if (!TEXT_EXTS.has(content.ext) || !window.openMaestri?.fs) return;
+    if (!isText || !window.openMaestri?.fs) return;
     let alive = true;
     window.openMaestri.fs.readFile(content.filePath).then((res) => {
       if (alive && res.ok) setPreview(res.content);
@@ -33,7 +38,7 @@ export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
     return () => {
       alive = false;
     };
-  }, [content.filePath, content.ext]);
+  }, [content.filePath, isText]);
 
   return (
     <NodeShell
@@ -43,7 +48,9 @@ export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
       headerStyle={{ backgroundColor: 'var(--surface-elevated)' }}
       headerLeft={
         <>
-          {TEXT_EXTS.has(content.ext) ? (
+          {isXaml ? (
+            <Workflow className="h-3.5 w-3.5 shrink-0 text-orange-400" />
+          ) : isText ? (
             <FileCode2 className="h-3.5 w-3.5 shrink-0 text-blue-400" />
           ) : (
             <FileText className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
@@ -76,9 +83,13 @@ export const FileNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
       }
     >
       {preview !== null ? (
-        <pre className="h-full w-full overflow-auto bg-[#16161a] p-3 font-mono text-[11.5px] leading-relaxed text-zinc-200 select-text">
-          {preview}
-        </pre>
+        isXaml ? (
+          <XamlWorkflowView xmlText={preview} fileName={content.name} />
+        ) : (
+          <pre className="h-full w-full overflow-auto bg-[#16161a] p-3 font-mono text-[11.5px] leading-relaxed text-zinc-200 select-text">
+            {preview}
+          </pre>
+        )
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-4 text-center">
           <FileText className="h-9 w-9 text-zinc-400" />

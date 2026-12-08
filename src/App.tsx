@@ -214,18 +214,26 @@ export const App: React.FC = () => {
     setAppState((prev) =>
       updateActiveFloor(prev, (fl) => {
         let maxZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0);
-        const created = picked.map((f, idx) => ({
-          id: uid('node'),
-          zIndex: ++maxZ,
-          frame: { x: base.x + idx * 32, y: base.y + idx * 32, width: 380, height: 280 },
-          content: {
-            kind: 'file' as const,
-            name: f.name,
-            filePath: f.path,
-            ext: f.ext,
-            size: f.size
-          }
-        }));
+        const created = picked.map((f, idx) => {
+          const isXaml = f.ext.toLowerCase() === '.xaml';
+          return {
+            id: uid('node'),
+            zIndex: ++maxZ,
+            frame: {
+              x: base.x + idx * 32,
+              y: base.y + idx * 32,
+              width: isXaml ? 740 : 380,
+              height: isXaml ? 580 : 280
+            },
+            content: {
+              kind: 'file' as const,
+              name: f.name,
+              filePath: f.path,
+              ext: f.ext,
+              size: f.size
+            }
+          };
+        });
         return { ...fl, nodes: [...fl.nodes, ...created] };
       })
     );
@@ -291,6 +299,7 @@ export const App: React.FC = () => {
 
   const paletteCommands: PaletteCommand[] = [
     { id: 'add-term', label: 'Novo Terminal...', shortcut: 'T', icon: PALETTE_ICONS.terminal, run: openNewTerminal },
+    { id: 'open-xaml', label: 'Abrir Workflow XAML (UiPath)...', icon: <Layers className="h-3.5 w-3.5 text-orange-400" />, run: () => void attachFiles() },
     { id: 'add-text', label: 'Novo Bloco de Texto', icon: <Type className="h-3.5 w-3.5 text-zinc-200" />, run: addTextBlock },
     { id: 'add-note', label: 'Nova Nota Adesiva', shortcut: 'N', icon: PALETTE_ICONS.note, run: addNote },
     { id: 'add-portal', label: 'Novo Portal Web', shortcut: 'P', icon: PALETTE_ICONS.portal, run: addPortal },

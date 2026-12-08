@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FileText,
   Folder,
   FolderOpen,
@@ -11,11 +12,13 @@ import {
   LayoutGrid,
   List,
   PanelRight,
-  Search
+  Search,
+  Workflow
 } from 'lucide-react';
-import { appStateAtom, updateActiveFloor } from '../store/canvasStore';
+import { appStateAtom, uid, updateActiveFloor } from '../store/canvasStore';
 import type { CanvasNode, FileTreeContent, FsEntry, GitDirStatus } from '../types';
 import { NodeShell } from './NodeShell';
+import { XamlWorkflowView } from './XamlWorkflowView';
 
 interface Props {
   node: CanvasNode;
@@ -109,18 +112,54 @@ export const FileTreeNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
   const q = query.trim().toLowerCase();
   const changedSet = new Set(gitInfo.changedTop);
 
+  const spawnFileOnCanvas = (name: string, filePath: string, size = 0) => {
+    const ext = name.includes('.') ? `.${name.split('.').pop()}` : '';
+    const isXaml = ext.toLowerCase() === '.xaml';
+    setAppState((prev) =>
+      updateActiveFloor(prev, (fl) => {
+        const maxZ = fl.nodes.reduce((m, n) => Math.max(m, n.zIndex), 0);
+        return {
+          ...fl,
+          nodes: [
+            ...fl.nodes,
+            {
+              id: uid('node'),
+              zIndex: maxZ + 1,
+              frame: {
+                x: node.frame.x + node.frame.width + 28,
+                y: node.frame.y,
+                width: isXaml ? 740 : 420,
+                height: isXaml ? 580 : 320
+              },
+              content: {
+                kind: 'file',
+                name,
+                filePath,
+                ext,
+                size
+              }
+            }
+          ]
+        };
+      })
+    );
+  };
+
   const renderRows = (list: FsEntry[], depth = 0): React.ReactNode => {
     const filtered = q ? list.filter((e) => e.name.toLowerCase().includes(q)) : list;
     return filtered.map((ent) => {
       const isOpen = Boolean(expanded[ent.path]);
       const isModified = depth === 0 && changedSet.has(ent.name);
+      const isXaml = !ent.isDirectory && ent.name.toLowerCase().endsWith('.xaml');
       return (
         <React.Fragment key={ent.path}>
           <div
             onClick={() => (ent.isDirectory ? void toggleExpand(ent) : void openFilePreview(ent))}
-            onDoubleClick={() =>
-              ent.isDirectory ? navigateTo(ent.path) : void window.openMaestri?.shell?.openPath?.(ent.path)
-            }
+            onDoubleClick={() => {
+              if (ent.isDirectory) navigateTo(ent.path);
+              else if (isXaml) spawnFileOnCanvas(ent.name, ent.path, ent.size);
+              else void window.openMaestri?.shell?.openPath?.(ent.path);
+            }}
             className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-[13px] transition hover:bg-white/[0.07]"
             style={{ paddingLeft: 10 + depth * 16 }}
           >
@@ -146,7 +185,11 @@ export const FileTreeNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
             ) : (
               <>
                 <span className="w-3 shrink-0" />
-                <FileText className="h-4 w-4 shrink-0 text-zinc-400" />
+                {isXaml ? (
+                  <Workflow className="h-4 w-4 shrink-0 text-orange-400" />
+                ) : (
+                  <FileText className="h-4 w-4 shrink-0 text-zinc-400" />
+                )}
               </>
             )}
             <span
@@ -254,12 +297,26 @@ export const FileTreeNode: React.FC<Props> = ({ node, zoom, isSelected }) => {
 
         {content.showPreview && selectedFile && (
           <div className="flex w-1/2 flex-col border-l border-white/10 bg-[#17171a]">
-            <div className="truncate border-b border-white/8 px-3 py-1.5 font-mono text-[11px] text-zinc-300">
-              {selectedFile.name}
+            <div className="flex items-center justify-between gap-2 border-b border-white/8 px-3 py-1.5">
+              <span className="truncate font-mono text-[11px] text-zinc-300">{selectedFile.name}</span>
+              <button
+                type="button"
+                onClick={() => spawnFileOnCanvas(selectedFile.name, selectedFile.path)}
+                title="Abrir este arquivo como bloco independente no canvas"
+                className="flex shrink-0 items-center gap-1 rounded bg-white/10 px-2 py-0.5 text-[10.5px] font-medium text-zinc-100 hover:bg-[#0a84ff]"
+              >
+                <ExternalLink className="h-3 w-3" /> Abrir no Canvas
+              </button>
             </div>
-            <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-200 select-text">
-              {selectedFile.text}
-            </pre>
+            {selectedFile.name.toLowerCase().endsWith('.xaml') ? (
+              <div className="min-h-0 flex-1 overflow-hidden">
+                <XamlWorkflowView xmlText={selectedFile.text} fileName={selectedFile.name} />
+              </div>
+            ) : (
+              <pre className="flex-1 overflow-auto p-3 font-mono text-[11px] leading-relaxed text-zinc-200 select-text">
+                {selectedFile.text}
+              </pre>
+            )}
           </div>
         )}
       </div>
